@@ -11,6 +11,7 @@
     <a href="#常见问题">常见问题</a>　·
     <a href="https://github.com/zyfcjtc/CourtyardCompanion/issues">反馈问题</a>
   </p>
+  <p>如果庭院小助手对你有帮助，欢迎给项目点个 Star 🌟</p>
 </div>
 
 ## 功能简介
@@ -130,7 +131,6 @@ bash build.sh
 庭院小助手的原创代码采用 [GNU GPL 第 3 版](./LICENSE)（`GPL-3.0-only`）。第三方组件和模型适用各自的许可。游戏名称、商标与画面归各自权利人所有。项目许可不授予额外的游戏素材分发权。详见 [版权声明](./NOTICE) 和 [第三方许可](./third_party/README.md)。
 
 <div align="center">
-  <p>如果庭院小助手对你有帮助，欢迎给项目点个 Star 🌟</p>
   <a href="https://github.com/zyfcjtc/CourtyardCompanion/graphs/contributors">贡献者</a>　·
   <a href="https://github.com/zyfcjtc/CourtyardCompanion/pulls">提交改进</a>　·
   <a href="https://github.com/zyfcjtc/CourtyardCompanion/releases">更新日志</a>
