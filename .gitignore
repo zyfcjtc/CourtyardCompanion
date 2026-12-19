@@ -1,6 +1,8 @@
 # Only reviewed sources and launcher resources. Keep device data and builds private.
 /*
 !/.gitignore
+!/LICENSE
+!/NOTICE
 !/README.md
 !/BUILDING.md
 !/CALIBRATION.md

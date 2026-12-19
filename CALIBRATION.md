@@ -184,7 +184,7 @@ DUAL_ASSETS=out/personal python3 scripts/assets.py
 DUAL_ASSETS=out/personal bash build.sh
 ```
 
-前两步的 Python 工具默认不覆盖已有文件，不写入项目的 `assets/`。重新校准时可在前两步都加上 `--out-dir out/personal-v2`，并同步修改第三步的输出路径和第四步的 `DUAL_ASSETS`。生成的 `DualLab.apk` 包含校准结果，请仅供个人使用。公开分享源码时用 `python3 scripts/export_source.py` 生成不带素材的 `dist/DualLab-source.zip`，发布前请检查压缩包内容。
+前两步的 Python 工具默认不覆盖已有文件，不写入项目的 `assets/`。重新校准时可在前两步都加上 `--out-dir out/personal-v2`，并同步修改第三步的输出路径和第四步的 `DUAL_ASSETS`。生成的 `DualLab.apk` 包含校准结果。请勿公开包含未获分发授权的素材或账号信息的安装包。公开分享源码时用 `python3 scripts/export_source.py` 生成不带素材的 `dist/DualLab-source.zip`，发布前请检查压缩包内容。
 
 校验能发现尺寸、文件和格式问题，无法保证实机识别准确。部分界面还有固定的搜索区域和颜色判断。首次验证自动登录时，建议从「首页 → 游戏预览」进入「实例与登录」，单独使用「自动进入庭院」，在预览中核对角色后再运行方案。另可[检查双号后台登录日志](BUILDING.md#检查双号后台登录日志)。
 

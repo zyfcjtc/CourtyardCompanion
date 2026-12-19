@@ -74,7 +74,11 @@ python3 scripts/export_source.py
 python3 -m zipfile -l dist/DualLab-source.zip
 ```
 
-默认导出仅收录清单内的源码、测试、构建脚本、说明文档和桌面图标，不附项目许可证。新增源码文件后，请同步更新 `.gitignore` 和 `scripts/export_source.py` 中的 `FILES`。桌面图标 PNG 由路径和 SHA-256 单独校验。替换图标后请核对图片并更新 `ICON_SHA256`。脚本可拦截部分本机路径、设备序列号及密钥格式。请复核 ZIP 内容、代码示例、署名、依赖和分发授权，再决定是否上传。脚本不包含 Git 历史，也不会连接 GitHub。不要上传整个工作目录。
+默认导出包含清单内的源码、测试、构建脚本、说明文档、桌面图标以及 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。构建脚本也会将这两份文件打包到 APK 的 `assets/licenses/CourtyardCompanion/` 目录。
+
+发布 APK 时，请在同一下载页提供与该版本匹配的完整对应源码和构建脚本，并核对第三方依赖、模型与素材的分发条件。
+
+新增源码文件后，请同步更新 `.gitignore` 和 `scripts/export_source.py` 中的 `FILES`。桌面图标 PNG 由路径和 SHA-256 单独校验。替换图标后请核对图片并更新 `ICON_SHA256`。脚本可拦截部分本机路径、设备序列号及密钥格式。请复核 ZIP 内容、代码示例、署名、依赖和分发授权，再决定是否上传。脚本不包含 Git 历史，也不会连接 GitHub。不要上传整个工作目录。
 
 原本机用户可运行 `python3 scripts/export_source.py --with-assets`，生成私有迁移包 `dist/DualLab-local-source.zip`，仅额外收录通过本机校验的素材与校验清单。将自己的完整备份解压到单独目录，按上文重新准备依赖即可构建。这份备份只供本机使用。两种导出命令都会忽略 `DUAL_ASSETS`，排除账号配置、整屏截图、私钥、SDK、APK 和个人笔记。
 

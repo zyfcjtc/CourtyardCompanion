@@ -29,6 +29,8 @@ stage="$(mktemp -d "$PWD/out/apk.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 python3 scripts/prepare.py --offline --stage "$stage"
 python3 scripts/assets.py --stage "$stage/assets"
+mkdir -p "$stage/assets/licenses/CourtyardCompanion"
+cp LICENSE NOTICE "$stage/assets/licenses/CourtyardCompanion/"
 if [[ -f "$stage/assets/templates.txt" ]]; then
     cp tools/names.onnx "$stage/assets/names.onnx"
 else
