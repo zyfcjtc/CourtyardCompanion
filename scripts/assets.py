@@ -25,7 +25,7 @@ def private_assets():
     result = {}
     for line in LOCK.read_text("ascii").splitlines():
         digest, name = line.split()
-        if not re.fullmatch(r"[A-Z0-9_-]+\.png|controls\.dat|[a-zA-Z0-9_-]+\.txt", name) or name in result:
+        if not re.fullmatch(r"[A-Z0-9_-]+\.png|(?:controls|entry)\.dat|[a-zA-Z0-9_-]+\.txt", name) or name in result:
             raise SystemExit(f"本地清单不合法 {name}")
         data = read_file(ASSETS, name)
         if sha256(data).hexdigest() != digest:
@@ -38,7 +38,7 @@ def private_assets():
 
 def custom_assets(folder):
     """Only stage the templates used by the app, never whole images used for calibration."""
-    from calibrate import required_keys, validate_controls
+    from calibrate import MAIL_TEMPLATES, required_keys, validate_controls
     if not folder.is_dir():
         raise SystemExit("找不到指定素材目录")
     keys = required_keys()
@@ -47,7 +47,7 @@ def custom_assets(folder):
         fields = line.split()
         if not fields or fields[0].startswith("#"):
             continue
-        if fields[0] not in keys:
+        if fields[0] not in keys and fields[0] not in MAIL_TEMPLATES:
             continue
         try:
             key, rect, confidence = fields[:3]
@@ -59,6 +59,8 @@ def custom_assets(folder):
             raise SystemExit(f"templates.txt 第 {i} 行格式或范围错误，或键名重复") from exc
         records[key] = (x, y, w, h, score)
 
+    if records.keys() & MAIL_TEMPLATES.keys():
+        keys.update(MAIL_TEMPLATES)
     missing = sorted(keys - records.keys())
     files = sorted(k + ".png" for k in keys if not (folder / (k + ".png")).is_file())
     if not (folder / "controls.dat").is_file():
@@ -72,6 +74,11 @@ def custom_assets(folder):
     except ValueError as exc:
         raise SystemExit(f"控件格式错误 {exc}") from exc
     result = {"controls.dat": controls}
+    if (folder / "entry.dat").is_file():
+        entry = read_file(folder, "entry.dat")
+        if len(entry) != 34054 or entry[:4] != b"EAN\x01":
+            raise SystemExit("入口识别文件不匹配")
+        result["entry.dat"] = entry
     rows = []
     for key, (x, y, w, h, score) in records.items():
         name = key + ".png"
@@ -79,6 +86,8 @@ def custom_assets(folder):
         if len(data) < 33 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
             raise SystemExit(f"PNG 文件头错误 {name}")
         width, height = struct.unpack_from(">II", data, 16)
+        if key in MAIL_TEMPLATES and (width, height) != MAIL_TEMPLATES[key]:
+            raise SystemExit(f"{name} 应为 {MAIL_TEMPLATES[key]} 的局部裁片")
         if (width, height) == (1280, 720):
             raise SystemExit(f"{name} 是整帧画面，请改为局部模板")
         if not (0 < width <= w and 0 < height <= h):

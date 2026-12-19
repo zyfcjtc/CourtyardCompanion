@@ -11,6 +11,13 @@ class TouchTargetsTest{
    check(xy[0]==430&&xy[1]==231);
   }
   try{TouchTargets.inside("LANTERN",-1,3,10,10);throw new AssertionError();}catch(IllegalArgumentException expected){}
+  TouchTargets.Confirmation c=new TouchTargets.Confirmation();
+  check(!c.ready(0,1,120,755,410)&&!c.ready(0,1,120,755,410));
+  check(c.ready(450,1,120,756,411));
+  c.reset();
+  check(!c.ready(900,1,120,756,411)&&!c.ready(1350,2,120,756,411));
+  check(!c.ready(1800,2,220,756,411)&&!c.ready(2250,2,220,780,410));
+  check(!c.ready(4100,2,220,780,410)&&c.ready(4550,2,220,780,410));
   System.out.println("Navigation bounds and unchanged confirmations passed");
  }
 }

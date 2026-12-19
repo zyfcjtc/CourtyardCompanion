@@ -1,15 +1,16 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.y700.duallab" android:versionCode="9" android:versionName="0.6.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.y700.duallab" android:versionCode="1" android:versionName="0.1.0">
 <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="35"/>
 <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-<application android:label="双屏实验室" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
+<application android:label="庭院小助手" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+ android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
 <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true"/>
 <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="dev.y700.duallab.shizuku" android:enabled="true" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
-<activity android:name=".Main" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:exported="true" android:launchMode="singleTask">
+<activity android:name=".Main" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection|colorMode|fontWeightAdjustment" android:exported="true" android:launchMode="singleTask">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>
-<activity android:name=".Pad" android:taskAffinity="dev.y700.duallab.pad" android:excludeFromRecents="true" android:exported="true"/>
 <service android:name=".Keep" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="true">
 <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User controlled local dual virtual display session"/>
 </service>

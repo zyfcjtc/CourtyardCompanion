@@ -1,161 +1,263 @@
 package dev.y700.duallab;
-import android.app.*;
 import android.graphics.*;
 import android.os.*;
-import android.view.*;
-import android.widget.*;
 import android.util.Log;
 import java.util.*;
+import dev.y700.duallab.YardRecovery.Route;
+import dev.y700.duallab.YardRecovery.Route.Step;
 
-/** Battle preparation is detached from the combat loop. Only the last review can arm combat. */
+/** Manual review or a verified invitation hands off from preparation to combat. */
 final class Preparation {
  final Tasks t; final Main a; final Battle plan;
+ final RunPlan saved;
+ volatile boolean automatic=true;
  final Bitmap[] squads=new Bitmap[2];
- final int[] groups={-1,-1};
- boolean gearConfirmed;
+ final int[] groups={-1,-1},numbers=new int[2];
+ final Rosters[] positionsBySide={new Rosters(),new Rosters()};
+ final YardRecovery[] recovery={new YardRecovery(),new YardRecovery()};
+ final Route[] routes={new Route(),new Route()};
+ boolean gearConfirmed,contractConfirmed,checkGear,closeRequested,deployed;
+ boolean solo(){return plan.kind==Battle.SOLO||plan.kind==Battle.BOTH;}
+ final boolean[] geared=new boolean[2],wasCurrent=new boolean[2];
+ int privacyFrames;
  int buildStep;
 
  final String[] rows={"",""};
  final String[] bound={"",""};
- String requestedName="";
+ String requestedPosition="";
  final int token;
  volatile int action,side;
- static final int NAV=1,READ=2,PICK=3,SWITCH=4,FRIENDS=5,MARK=6,GEAR=7,BUILD=8;
+ static final int NAV=1,READ=2,PICK=3,SWITCH=4,FRIENDS=5,MARK=6,GEAR=7,BUILD=8,PAIR=9,CLOSE=10,APPLY=11;
+ int nextRead,nextPick,nextApply;
+ final Bitmap[] matched=new Bitmap[2];
+ final int[] centers=new int[2];
+ // A transition fixes both the side and the target dungeon until the next reset.
+ final TouchTargets.Confirmation confirmation=new TouchTargets.Confirmation();
  final boolean[] ready=new boolean[2];
- final int[] tries=new int[2];
+ final boolean[] bonusOpen=new boolean[2],bonusPressed=new boolean[2],bonusReady=new boolean[2];
+ volatile int enabling=-1;
+ final long[] explorationSeen=new long[2];
+ final int[] lastBonus={-1,-1};
+ final int[] tries=new int[2],scrolls=new int[2];
  final long[] waitUntil=new long[2];
  Bitmap reference;
  int cx,cy;
  boolean requestedSwap;
  long earliest;
  Preparation(Tasks tasks,Battle p){
-  t=tasks;a=t.a;plan=p;token=t.generation;
+  t=tasks;a=t.a;plan=p;saved=t.config;token=t.generation;
  }
- boolean valid(){return t.generation==token&&t.running&&t.phase==Tasks.PREP&&a.active;}
- boolean accepts(int i){return valid()&&!t.manual&&plan.uses(i)&&(action==NAV?!ready[i]:side==i);}
- void hold(String msg,boolean dialog){
-  if(!valid())return;
-  t.manual=true;t.generationFrame++;
-  a.note(msg);
-  a.ui.post(()->{if(valid()&&t.manual){a.tasks.setText("御魂备战");if(dialog&&a.visible)menu();}});
+ boolean valid(){return t.prep==this&&t.generation==token&&t.running&&t.phase==Tasks.PREP&&a.active;}
+ boolean accepts(int i){return valid()&&!t.manual&&plan.uses(i)&&(action==NAV?!ready[i]:action==PAIR?t.pair!=null&&t.pair.related(i):side==i);}
+ boolean readyForFrame(int i,long now){return accepts(i)&&now>=earliest&&now>=waitUntil[i];}
+ String gearSummary(){
+  StringBuilder result=new StringBuilder();
+  for(int i=0;i<2;i++)if(geared[i])
+   result.append(Battle.SIDES[i]).append(wasCurrent[i]?"御魂已在用":"已换装").append("  ");
+  return result.toString();
+ }
+ PrepDialogs hold(String msg,boolean dialog){
+  if(!valid())return null;
+  if(automatic){
+   String changed=geared[0]&&geared[1]?"双号":geared[0]?Battle.SIDES[0]:geared[1]?Battle.SIDES[1]:"";
+   t.stop(msg+(changed.isEmpty()?"":" · "+changed+"已核对装备")+" · 自动流程已停止");return null;
+  }
+  int version=t.pauseSnapshot(this,msg);
+  if(version<0)return null;
+  PrepDialogs review=new PrepDialogs(this,version);
+  if(dialog)a.ui.post(review::menu);
+  return review;
  }
  void run(int task,int slot){
   if(!valid()||!t.manual)return;
-  side=slot;action=task;Arrays.fill(tries,0);Arrays.fill(ready,false);
+  transition(task,slot);
+ }
+ void transition(int task,int slot){
+  synchronized(t){
+   if(!valid()||!automatic&&!t.manual)return;
+   applyTransition(task,slot);
+  }
+ }
+ private void applyTransition(int task,int slot){
+  confirmation.reset();side=slot;action=task;privacyFrames=0;Arrays.fill(tries,0);Arrays.fill(scrolls,0);Arrays.fill(ready,false);
   earliest=SystemClock.elapsedRealtime()+250;
-  t.deadline=earliest+(action==NAV?36000:action==BUILD?20000:10000);
-  t.generationFrame++;t.manual=false;a.tasks.setText("暂停备战");
-  a.note(task==NAV?"正在识别副本、选层并打开队伍预设":Battle.SIDES[slot]+" · 正在核对当前画面");
+  t.deadline=earliest+(action==NAV?50000:action==BUILD?65000:action==PAIR?32000:12000);
+  if(task==BUILD)buildStep=0;
+  if(task==NAV)for(int i=0;i<2;i++){recovery[i].clear();routes[i].restart();}
+  t.generationFrame++;t.manual=false;
+  String who=Battle.SIDES[slot]+" · ";
+  if(task==CLOSE)closeRequested=false;
+  a.note(task==NAV?"正在识别副本与层数":task==BUILD?"正在创建队伍":task==PAIR?"正在核对本次庭院昵称":
+   who+(task==READ?"核对可见预设":task==PICK?"正在核对选中队伍":task==APPLY?"换装前复核队伍":
+   task==CLOSE?(geared[slot]?(wasCurrent[slot]?"已确认全队正在使用预设御魂":"已识别换装成功，正在关闭预设"):"已确认选队，正在关闭预设"):"正在核对当前画面"));
  }
- void menu(){
-  if(!valid()||!t.manual||a.isFinishing())return;
-  ArrayList<String> names=new ArrayList<>();ArrayList<Runnable> acts=new ArrayList<>();
-  names.add("打开副本并选层  ·  前往队伍预设");acts.add(()->run(NAV,plan.leader));
-  for(int i=0;i<2;i++)if(plan.uses(i)){
-   int j=i;
-   names.add(a.dashboard.name(i)+(plan.kind==Battle.SOLO?"":i==plan.leader?"队长":"队员")+"  ·  选择阵容与御魂"+bound[i]+rows[i]);
-   acts.add(()->run(READ,j));
-  }
-  if(plan.kind!=Battle.SOLO){
-   names.add("队长创建私密房间  ·  仅邀请");acts.add(()->{buildStep=0;run(BUILD,plan.leader);});
-   names.add("从游戏邀请列表选人  ·  "+(plan.kind==Battle.LOCAL?Battle.SIDES[1-plan.leader]:plan.friend));
-   acts.add(()->run(FRIENDS,plan.leader));
-  }
-  names.add("已准备好，核对后开战  ·  "+t.total+" 次");acts.add(this::review);
-  names.add("结束任务");acts.add(()->t.stop("已结束备战，未开始战斗"));
-  new AlertDialog.Builder(a).setTitle(plan.title()).setItems(names.toArray(new String[0]),(d,i)->{if(valid())acts.get(i).run();})
-    .setNegativeButton("回到游戏操作",null).show();
- }
- void review(){
-  LinearLayout box=new LinearLayout(a);box.setOrientation(1);box.setPadding(36,14,36,14);
-  ArrayList<CheckBox> checks=new ArrayList<>();
-  for(int i=0;i<2;i++)if(plan.uses(i)){
-   CheckBox c=new CheckBox(a);
-   c.setText(a.dashboard.name(i)+bound[i]+rows[i]+(squads[i]==null?" · 已手动装好御魂和阵容":" · 确认装备，使用已选预设"));box.addView(c);checks.add(c);
-  }
-  CheckBox c=new CheckBox(a);c.setText(plan.kind==Battle.SOLO?"已选对副本层数，停在单人挑战页":"已核对副本、层数、队长和同房队友，同意续邀原队友");
-  box.addView(c);checks.add(c);
-  box.addView(a.txt("挑战 "+t.total+" 次，会消耗体力。"+(plan.kind==Battle.SOLO?"仅操作所选账号。":"请核对身份。选择预设后将解锁组队阵容并按预设出战。"),14,0xffffcc88));
-  AlertDialog dlg=new AlertDialog.Builder(a).setTitle(plan.title()).setView(box).setNegativeButton("返回",null)
-   .setPositiveButton("确认开战",(d,i)->{if(valid()&&t.manual)t.arm();}).create();
-  dlg.show();Button ok=dlg.getButton(-1);ok.setEnabled(false);
-  for(CheckBox check:checks)check.setOnCheckedChangeListener((b,on)->{for(CheckBox f:checks)if(!f.isChecked()){ok.setEnabled(false);return;}ok.setEnabled(true);});
- }
+ void menu(){new PrepDialogs(this,t.generationFrame).menu();}
  void handle(int i,long now)throws Exception{
-  if(!accepts(i)||now<earliest||now<waitUntil[i])return;
+  if(!readyForFrame(i,now))return;
   Vision v=t.v;String who=Battle.SIDES[i];
+  if(action==PAIR){t.pair.process(i,now);return;}
+  if(v.has("DISABLE_7DAYS_DIFF_SOUL")){hold(who+" · 出现御魂不一致提示，请手动核对",false);return;}
+  if(action==CLOSE){
+   if(v.has("GEAR_PROMPT","UI_CONFIRM")){hold(who+" · 请核对换装弹窗",false);return;}
+   if(closeRequested){
+    if(solo()&&v.has("SC_APPLIED"))deployed=true;
+    if(v.presetClosed(plan.level)&&(!solo()||deployed)){
+     Log.i("DualLab","prep side="+i+" closed floor="+plan.level);
+     continueAuto();
+    }else if(++tries[i]>6)hold(who+" · 未确认已关闭预设并返回目标层",false);
+    return;
+   }
+   // The success message briefly covers portraits on the first row.
+   if(v.gearNotice()){waitUntil[i]=now+600;return;}
+   if(!verifyRow(i,true))return;
+   // Solo requires the five-person deploy action. Teams select their smaller formations later.
+   Point button=solo()?v.find("SC_DEPLOY"):new Point(334,325);
+   if(button==null||solo()&&v.has("SHORT")){hold(who+" · 单刷需选择完整五人队伍，未开战",false);return;}
+   if(press(i,button.x,button.y)){closeRequested=true;deployed=false;tries[i]=0;waitUntil[i]=now+(solo()?200:1050);}
+   return;
+  }
   if(action==BUILD){createRoom(i,now,v);return;}
   if(action==GEAR){
-   if(v.has("GEAR_SUCCESS")){
-    rows[i]="（换装成功）";hold(who+" · 换装成功，组队阵容将在准备阶段套用",true);return;
+   boolean dialog=v.gearDialog(plan.level),success=v.gearSuccess(plan.level,cy);
+   boolean current=(!gearConfirmed||checkGear)&&v.alreadyEquipped(plan.level,cy);
+   Log.i("DualLab","prep side="+i+" gear dialog="+dialog+" confirmed="+gearConfirmed+
+     " toast="+v.has("GEAR_SUCCESS")+" success="+success+" current="+current+" floor="+v.level());
+   boolean contract=gearConfirmed&&!contractConfirmed&&v.contractPrompt(plan.level,cy);
+   if(contract||!gearConfirmed&&dialog){
+    Point confirm=v.find("UI_CONFIRM");
+    if(confirm==null||!t.fresh()){confirmation.reset();return;}
+    if(!confirmation.ready(now,contract?2:1,cy,confirm.x,confirm.y))return;
+    if(press(i,confirm.x,confirm.y)){
+     confirmation.reset();tries[i]=0;waitUntil[i]=now+230;
+     if(contract)contractConfirmed=true;
+     else{gearConfirmed=true;a.note(who+" · 已确认换装弹窗，等待游戏成功提示");}
+    }
+    return;
    }
-   if(!gearConfirmed&&v.has("GEAR_PROMPT")&&v.has("UI_CONFIRM")&&v.has("CANCEL_BUTTON")){
-    Point yes=v.find("UI_CONFIRM");gearConfirmed=press(i,yes.x,yes.y);waitUntil[i]=now+550;return;
+   confirmation.reset();
+   // Contract replacement alone does not confirm the gear. Check the same
+   // selected row again after the notification fades. Never confirm twice.
+   if(gearConfirmed&&!checkGear&&!success&&v.has("SC_REPLACED")&&v.picker()&&v.targetLevel(plan.level)==plan.level
+       &&v.onlyPreset(cy,v.presetRows())&&!v.has("UI_CONFIRM","SC_CONTRACT")){
+    checkGear=true;waitUntil[i]=now+1700;tries[i]=0;return;
    }
-   if(++tries[i]>6)hold(who+" · 请手动核对换装弹窗与结果，未识别成功提示",false);
+   if(checkGear&&!current&&!success&&tries[i]==0&&!v.gearNotice()&&!v.has("UI_CONFIRM")){
+    if(!verifyRow(i,true))return;
+    Point btn=v.rowButton(cy);
+    if(press(i,btn.x,btn.y)){tries[i]=1;waitUntil[i]=now+300;}
+    return;
+   }
+   if(current&&checkGear){success=true;current=false;}
+   if(gearConfirmed&&success||current){
+    if(!t.observed(i,current?RunReport.Fact.GEAR_CURRENT:RunReport.Fact.GEAR_CHANGED))return;
+    geared[i]=true;wasCurrent[i]=current;rows[i]=current?(v.has("SPIRIT_SUCCESS")?"（御魂已在用，契灵替换成功）":"（全队正在使用预设御魂）"):"（换装成功）";
+    if(automatic){transition(CLOSE,i);return;}
+    hold(who+rows[i]+" · 组队阵容将在准备阶段套用",true);return;
+   }
+   if(++tries[i]>10)hold(who+(gearConfirmed?" · 未确认换装成功，请核对实际装备":" · 未确认换装结果，请核对装备"),false);
    return;
   }
   if(action==NAV){navigate(i,now,v);return;}
   if(action==READ){
-   if(!v.picker()||v.level()!=plan.level||v.has("GEAR_PROMPT","UI_CONFIRM")){hold(who+" · 请先在目标层打开「队伍预设」，再选择阵容",false);return;}
-   ArrayList<Bitmap> cards=new ArrayList<>();ArrayList<Integer> positions=new ArrayList<>();
-   // Locate rows by their switch icons, including after scrolling the list.
-   for(int y=165;y<=408;y+=12){
-    Point p=v.rowButton(y);if(p==null||p.y<165||p.y>396)continue;
-    cards.add(v.snapshot(552,p.y-11,240,74));positions.add(p.y);y=p.y+75;
+   if(v.gearNotice())return;
+   if(!v.picker()||v.targetLevel(plan.level)!=plan.level||v.has("GEAR_PROMPT","UI_CONFIRM")){hold(who+" · 请先在目标层打开「队伍预设」，再选择阵容",false);return;}
+   if(solo()&&v.has("SHORT")&&!automatic){hold(who+" · 单刷需选择完整五人队伍",false);return;}
+   if(!automatic&&!v.presetTop()){hold(who+" · 请将分组列表滑回顶部，露出默认分组",false);return;}
+   if(automatic&&!positionsBySide[i].ready(this,i,now,saved.tab[i],saved.number[i]))return;
+   ArrayList<Integer> positions=v.presetRows();
+   if(automatic){
+    groups[i]=saved.tab[i]-1;numbers[i]=saved.number[i];
+    centers[i]=positionsBySide[i].center();
+    matched[i]=v.snapshot(552,centers[i]-11,240,74);continueAuto();return;
    }
-   if(cards.isEmpty()){hold("没有完整的预设行，请滚动到卡片完整显示后重试",false);return;}
-   Rosters saved=new Rosters(a,plan,i);
-   Map<String,Integer> matches=new LinkedHashMap<>();
-   for(String key:saved.names()){
-    Bitmap sample=saved.card(key);
-    matches.put(key,sample==null?-1:v.presetIndex(sample,cards));
-    if(sample!=null)sample.recycle();
+   if(v.group(false)<0||v.group(false)>=RunPlan.MAX_TAB){hold(who+" · 请选中前六个分组之一",false);return;}
+   for(int k=0;k<positions.size();k++)if(!v.presetNumber(positions.get(k),k+1)){
+    hold(who+" · 请将队伍列表滑回顶部，露出完整的队伍编号",false);return;
    }
-   hold(who+" · 请选择要使用的队伍",false);
-   a.ui.post(()->{if(valid()&&t.manual&&a.visible)cards(i,cards,positions,saved,matches);});
+   int group=v.group(false);
+   ArrayList<Bitmap> cards=snapshots(positions);
+   if(cards.isEmpty()){hold(who+" · 没有完整的预设行，请滚动到卡片完整显示后重试",false);return;}
+   PrepDialogs review=hold(who+" · 请选择要使用的队伍",false);
+   if(review==null)return;
+   a.ui.post(()->review.cards(i,cards,positions,group));
    return;
   }
   if(action==FRIENDS){
-   if(!v.has("INVITE_ENSURE","LOAD_FRIEND")){hold(who+" · 请先创建私密房间，点加号打开邀请列表，再选人",false);return;}
+   if(!v.has("INVITE_ENSURE","LOAD_FRIEND")){hold(who+" · 请先创建队伍，点加号打开邀请列表，再选人",false);return;}
    Bitmap list=v.snapshot(330,160,623,375);
-   hold("核对昵称后点选，邀请由你在游戏内发送",false);
-   a.ui.post(()->{if(valid()&&t.manual&&a.visible)friends(list);});return;
+   PrepDialogs review=hold("核对昵称后点选，邀请由你在游戏内发送",false);
+   if(review==null)return;
+   a.ui.post(()->review.friends(list));return;
   }
   if(action==MARK){
    if(!v.has("INVITE_ENSURE","LOAD_FRIEND")||!v.same(reference,cx,cy)){hold("好友列表已变化，请重新选人",false);return;}
-   press(i,cx+61,cy+17);
-   hold("请在游戏内核对勾选的好友，再点「邀请」。入队后回到御魂备战",false);return;
+   if(!press(i,cx+61,cy+17))return;
+   hold("请在游戏内核对勾选的好友，再点「邀请」。入队后回到副本备战",false);return;
   }
-  if(!v.picker()||v.level()!=plan.level||!v.same(reference,552,cy-11)||v.rowButton(cy)==null||v.has("GEAR_PROMPT","UI_CONFIRM")){
-   hold(who+" · 页面或队伍已变化，未继续操作，请重新选队",false);return;
-  }
+  if(!verifyRow(i,action!=PICK))return;
   if(action==PICK){
-   if(!press(i,707,cy+36))return;
-   action=SWITCH;waitUntil[i]=now+800;return;
+   if(!v.picked(cy)&&!press(i,707,cy+36))return;
+   action=SWITCH;tries[i]=0;waitUntil[i]=now+750;return;
   }
-  if(!v.picked(cy)){
-   if(++tries[i]>=3)hold(who+" · 未确认紫色选中框，请手动核对队伍。未点击换装",false);
-   return;
+  if(action==SWITCH){
+   if(!t.fresh()||!t.observed(i,RunReport.Fact.TEAM_SELECTED)||!t.fresh())return;
+   geared[i]=wasCurrent[i]=false;
+   squads[i]=reference;bound[i]=requestedPosition.isEmpty()?"":" · "+requestedPosition;
+   rows[i]="（已选卡片）";
+   if(automatic){continueAuto();return;}
   }
-  squads[i]=reference;groups[i]=v.group(false);bound[i]=requestedName.isEmpty()?"":" · "+requestedName;
-  rows[i]="（已选卡片）";
+  if(solo()&&v.has("SHORT")){hold(who+" · 单刷需五人预设，未换装或开战",false);return;}
   if(requestedSwap){
    Point btn=v.rowButton(cy);if(!press(i,btn.x,btn.y))return;
-   action=GEAR;gearConfirmed=false;tries[i]=0;rows[i]="（已请求换装）";
-   waitUntil[i]=now+430;return;
+   action=GEAR;gearConfirmed=contractConfirmed=checkGear=false;tries[i]=0;rows[i]="（已请求换装）";
+   a.note(who+" · 已确认队伍，等待换装结果");waitUntil[i]=now+300;return;
   }
   hold(who+" · 已记住队伍，组队时将在战斗准备页核对并出战",true);
  }
+ ArrayList<Bitmap> snapshots(List<Integer> positions){
+  ArrayList<Bitmap> cards=new ArrayList<>();
+  for(int y:positions)cards.add(t.v.snapshot(552,y-11,240,74));
+  return cards;
+ }
+ boolean verifyRow(int i,boolean requireSelection){
+  Vision v=t.v;String who=Battle.SIDES[i];
+  String stage=action==APPLY?"apply":action==CLOSE?"close":action==PICK?"pick":"verify";
+  if(!v.picker()||v.targetLevel(plan.level)!=plan.level||v.has("GEAR_PROMPT","UI_CONFIRM")||v.gearNotice()){
+   Log.i("DualLab","prep side="+i+" stage="+stage+" floor="+v.level()+" picker="+v.picker()+
+    " prompt="+v.has("GEAR_PROMPT","UI_CONFIRM")+" toast="+v.has("GEAR_SUCCESS"));
+   hold(who+" · 目标层或预设面板已变化，请重新核对",false);return false;
+  }
+  ArrayList<Integer> positions=v.presetRows();
+  boolean match=positions.contains(cy)&&v.rowButton(cy)!=null;
+  if(match){
+   if(!v.presetTop()||v.group(false)!=groups[i]||!Rosters.verified(v,cy,numbers[i])){
+    hold(who+" · 分组或队伍编号已变化，未继续换装",false);return false;
+   }
+   match=v.same(reference,552,cy-11);
+  }
+  boolean selected=v.onlyPreset(cy,positions);
+  Log.i("DualLab","prep side="+i+" stage="+stage+" rows="+positions+" target="+cy+
+      " match="+match+" selected="+selected+" swap="+requestedSwap);
+  if(!match){hold(who+" · 预设内容或位置变化，请重新选队",false);return false;}
+  if(requireSelection&&!selected){
+   if(++tries[i]>=3)hold(who+" · 未确认唯一选中框，请手动核对队伍",false);
+   return false;
+  }
+  return true;
+ }
+ boolean slide(int i,int x,int from,int to,int duration)throws Exception{
+  return t.input(i,()->accepts(i),x,from,x,to,duration);
+ }
  boolean press(int i,int x,int y)throws Exception{
-  if(!valid()||!accepts(i)||a.slots[i].id<0||!t.fresh())return false;
-  a.call(3,i,null,x,y);return true;
+  return t.input(i,()->accepts(i),x,y);
  }
  void createRoom(int i,long now,Vision v)throws Exception{
-  if(i!=plan.leader||plan.kind==Battle.SOLO)return;
-  if(v.has("INVITE_ENSURE","LOAD_FRIEND")){hold("请点御魂备战 → 从游戏邀请列表选人",false);return;}
+  if(i!=plan.leader||solo())return;
+  if(v.has("INVITE_ENSURE","LOAD_FRIEND")){
+   if(t.pair!=null&&buildStep==5){transition(PAIR,i);return;}
+   hold("请点副本备战 → 从游戏邀请列表选人",false);return;}
   if(buildStep==0){
-   if(!v.dungeon()||v.level()!=plan.level||v.has("GEAR_PROMPT","UI_CONFIRM")){
+   if(!v.presetClosed(plan.level)){
     hold("请先核对队长副本、层数和换装弹窗",false);return;
    }
    Point team=v.find(v.has("TEAM_BTN")?"TEAM_BTN":"FORM_TEAM");
@@ -164,123 +266,234 @@ final class Preparation {
    Point p=v.find("ROOM_DIALOG");if(p==null)return;
    if(press(i,p.x,p.y))buildStep++;
   }else if(buildStep==2){
-   if(!v.has("CREATE_TITLE")||!v.has("ROOM_CREATE"))return;
-   if(press(i,765,509))buildStep++;
+   if(!v.createPanel())return;
+   if(v.has("PRIVATE")&&v.blueChecked())buildStep++;
+   else if(press(i,765,509))buildStep++;
   }else if(buildStep==3){
-   if(!v.has("PRIVATE")||!v.has("CREATE_TITLE")||!v.has("ROOM_CREATE")||!v.blueChecked()){
+   // A scrolling announcement can temporarily obscure just the dialog title.
+   if(!v.createPanel()){
+    privacyFrames=0;waitUntil[i]=now+550;a.note("正在等待创建队伍界面完整显示，不会重复点选");return;
+   }
+   if(!v.has("PRIVATE")||!v.blueChecked()){
     hold("无法确认房间为仅邀请，请手动检查并建房",false);return;
    }
+   if(++privacyFrames<2)return;
    Point create=v.find("ROOM_CREATE");
-   if(press(i,create.x,create.y))buildStep++;
+   if(press(i,create.x,create.y)){buildStep++;t.deadline=now+18000;}
   }else if(buildStep==4&&v.has("COOP")&&v.has("ADD_1")&&v.has("ADD_2")){
+   if(!v.privateRoom()){if(++tries[i]>4)hold("无法核实不公开房间，未邀请",false);return;}
+   Log.i("DualLab","room created private=true");
+   if(t.pair!=null&&!(plan.level==Battle.SOUL11?v.soul11Room():v.scrollRoom(plan.level,a.names.reader()))){
+    if(++tries[i]>4)hold("无法核实副本或层数，未邀请",false);
+    return;
+   }
    if(press(i,644,251))buildStep++;
   }
   waitUntil[i]=now+1250;
  }
+ void continueAuto(){
+  if(!automatic||!valid()||t.manual||t.frameId!=t.generationFrame)return;
+  // Check all requested cards before selecting either one. Verify both selections
+  // before the first equipment transfer, then re-check the active side before each tap.
+  while(nextRead<2){
+   int i=nextRead++;
+   if(!saved.numbered(i))continue;
+   transition(READ,i);return;
+  }
+  while(nextPick<2){
+   int i=nextPick++;
+   if(!saved.numbered(i))continue;
+   reference=matched[i];cy=centers[i];requestedPosition="第 "+saved.tab[i]+" 组 · 第 "+saved.number[i]+" 队";requestedSwap=saved.swap[i];
+   transition(PICK,i);return;
+  }
+  while(nextApply<2){
+   int i=nextApply++;
+   if(!saved.numbered(i))continue;
+   reference=squads[i];cy=centers[i];requestedSwap=saved.swap[i];
+   transition(requestedSwap?APPLY:CLOSE,i);return;
+  }
+  for(int i=0;i<2;i++){
+   if(saved.numbered(i)&&(squads[i]==null||saved.swap[i]&&!geared[i])){
+    hold(Battle.SIDES[i]+" · 备战结果不完整，未建房",false);return;
+   }
+  }
+  if(solo()){t.arm();return;}
+  if(!plan.autoTeam()){
+   synchronized(t){
+    if(!valid()||t.manual||t.frameId!=t.generationFrame)return;
+    automatic=false;
+    if(a.visible)hold("已按方案备战，请核对后手动确认开战",true);
+    else t.pausePrep("已按方案备战，返回前台后请核对开战条件");
+   }
+   return;
+  }
+  transition(BUILD,plan.leader);
+ }
+ // Only a daily run that also includes this participant's battle may enable the timer.
+ void checkBonus(int i,long now,Vision v)throws Exception{
+  if(!bonusOpen[i]){
+   Point open=v.yardBonus();
+   // The fixed courtyard controls can identify a page without a usable exploration
+   // target. Check both participants before spending either account's timed bonus.
+   if(open==null||!v.has("LANTERN")){
+    explorationSeen[i]=0;
+    if(++tries[i]>15)hold(Battle.SIDES[i]+(open==null?" · 未找到庭院加成入口":" · 未找到探索灯笼，请调整庭院视角"),false);
+    return;
+   }
+   explorationSeen[i]=now;
+   int peer=1-i;
+   if(plan.uses(peer)&&!bonusOpen[peer]&&(explorationSeen[peer]==0||now-explorationSeen[peer]>2000))return;
+   if(press(i,open.x,open.y)){
+    bonusOpen[i]=true;waitUntil[i]=now+1000;
+    tries[i]=0;
+    Log.i("DualLab","prep side="+i+" check bonus");
+   }
+   return;
+  }
+  if(++tries[i]>15){hold(Battle.SIDES[i]+" · 未确认御魂计时加成，请检查加成面板",false);return;}
+  int state=v.soulBonusState();
+  if(state<0||lastBonus[i]!=state){lastBonus[i]=state;return;}
+  if(state==1){
+   if(press(i,1100,420)){
+    bonusReady[i]=true;tries[i]=0;waitUntil[i]=now+1100;
+    Log.i("DualLab","prep side="+i+" bonus gold enabledByRun="+bonusPressed[i]);
+   }
+  }else if(!bonusPressed[i]&&(!plan.uses(1-i)||bonusOpen[1-i])){
+   Point enable=v.soulBonusEnable();
+   if(enable!=null){
+    // Publish before entering Binder. An exception may mean the tap arrived.
+    enabling=i;
+    if(press(i,enable.x,enable.y)){
+     bonusPressed[i]=true;waitUntil[i]=now+1100;lastBonus[i]=-1;
+    }
+    enabling=-1;
+   }
+  }
+ }
  void navigate(int i,long now,Vision v)throws Exception{
-  if(++tries[i]>19){hold(Battle.SIDES[i]+" · 导航暂停。请手动进入目标副本的队伍预设",false);return;}
-  if(v.has("GEAR_PROMPT","UI_CONFIRM")){hold("请先处理游戏内提示",false);return;}
-  if(v.picker()){
-   if(v.level()!=plan.level){hold("预设页层数不符，请关闭面板再重新选层",false);return;}
+  YardRecovery back=recovery[i];
+  if(back.expired(now)){hold(Battle.SIDES[i]+" · 未确认回到庭院，导航已停止",false);return;}
+  if(v.gearNotice()||v.navigationBlocked()||!t.fresh()||SystemClock.elapsedRealtime()>=t.deadline){
+   interruptRoute(i);return;
+  }
+  if(back.waiting()){
+   if(!back.arrived(now,v.recoveryYard()))return;
+   tries[i]=scrolls[i]=0;routes[i].restart();
+   a.note(Battle.SIDES[i]+" · 已回庭院，重新进入"+Battle.shortTitle(plan.level));
+  }
+  if(t.mode==0&&plan.orochi()&&!bonusReady[i]){checkBonus(i,now,v);return;}
+  if(++tries[i]>19){hold(Battle.SIDES[i]+" · 未能进入"+Battle.shortTitle(plan.level)+"，请检查画面",false);return;}
+  boolean current=automatic&&!saved.numbered(i);
+  if(!plan.orochi()){navigateScroll(i,now,v,current);return;}
+  if(current&&v.picker()){
+   if(v.level()>0)navigateTap(i,now,Step.CLOSE,null,new Point(334,325),1200);
+   else interruptRoute(i);
+   return;
+  }
+  if(v.picker()||current&&v.presetClosed(plan.level)){
+   interruptRoute(i);
+   int floor=v.level();
+   if(routes[i].waitForFloor(floor))return;
+   if(floor!=plan.level){hold("预设页层数不符，请关闭面板再重新选层",false);return;}
+   Log.i("DualLab","prep side="+i+" floor="+floor+" picker="+v.picker()+" preset="+!current);
    ready[i]=true;
    for(int n=0;n<2;n++)if(plan.uses(n)&&!ready[n])return;
+   if(automatic){continueAuto();return;}
    hold("请逐号选择预设，或回到游戏手动调整分组",true);return;
   }
-  Point p;
+  Battle.DungeonSpec spec=Battle.spec(Battle.OROCHI);
   if(v.dungeon()){
-   if(v.level()==plan.level)p=t.target("BATTLE_LIST");
-   else{
-    String[] names={"TEN","ELEVEN","TWELVE","THIRTEEN"};
-    p=t.target(names[plan.level-10]);
-    if(p==null){
-     if(t.fresh()&&accepts(i))a.call(5,i,null,164,621,164,108,350);
-     waitUntil[i]=now+1300;return;
+   if(v.level()==plan.level){
+    if(current){interruptRoute(i);return;}
+    navigateTap(i,now,Step.PRESET,spec.headerKey,null,2050);
+   }else{
+    String key=Battle.entryKey(plan.level);
+    if(v.find(key)!=null)navigateTap(i,now,Step.FLOOR,key,null,2050);
+    else{
+     interruptRoute(i);
+     if(scrolls[i]>=3){hold(Battle.SIDES[i]+" · 层数未出现，停止滑动",false);return;}
+     if(slide(i,164,621,108,350)){scrolls[i]++;waitUntil[i]=now+1300;}
     }
    }
-  }else if(v.has("OROCHI"))p=t.target("OROCHI");
-  else if(v.has("EXPLORATION_GOTO_SOUL_ZONE","SOUL_MAP"))p=v.has("SOUL_MAP")?t.target("SOUL_MAP"):t.target("EXPLORATION_GOTO_SOUL_ZONE");
-  else if(v.has("MAIN_SCROLL_CLOSE","MAIN_GOTO_MALL","YARD_NOTE")&&v.has("LANTERN"))p=t.target("LANTERN");
-  else return;
-  if(p!=null&&p.y>0&&press(i,p.x,p.y))waitUntil[i]=now+2050;
+  }else if(v.has(spec.menuKey))navigateTap(i,now,Step.BOSS,spec.menuKey,null,2050);
+  else if(v.has("EXPLORATION_GOTO_SOUL_ZONE",spec.mapKey))
+   navigateTap(i,now,Step.MAP,v.has(spec.mapKey)?spec.mapKey:"EXPLORATION_GOTO_SOUL_ZONE",null,2050);
+  else if(v.recoveryYard())navigateTap(i,now,Step.EXPLORE,"LANTERN",null,2050);
+  else recoverRoute(i,now);
  }
- void cards(int i,ArrayList<Bitmap> pics,ArrayList<Integer> positions,Rosters saved,Map<String,Integer> matches){
-  LinearLayout box=new LinearLayout(a);box.setOrientation(1);box.setPadding(36,12,36,12);
-  ScrollView sc=new ScrollView(a);sc.addView(box);
-  AlertDialog dlg=new AlertDialog.Builder(a).setTitle(a.dashboard.name(i)+"  ·  "+plan.title()).setView(sc)
-   .setNegativeButton("返回游戏换分组或滚动",null).create();
-  if(!matches.isEmpty())box.addView(a.txt("我的预设  ·  长按可移除，仅匹配当前可见队伍",13,0xff7edde0));
-  for(Map.Entry<String,Integer> entry:matches.entrySet()){
-   int pos=entry.getValue();String title=entry.getKey();
-   Button use=new Button(a);use.setText(title+(pos<0?"  ·  未唯一匹配，请检查分组或阵容":"  ·  已匹配，核对队伍"));
-   if(pos>=0)use.setTextColor(0xff74ecd2);
-   use.setOnClickListener(v->{
-    if(pos<0){Toast.makeText(a,"请滚动列表或重新绑定，不会自动选行",Toast.LENGTH_SHORT).show();return;}
-    if(valid()&&t.manual){dlg.dismiss();choose(i,pics.get(pos),positions.get(pos),saved,title);}
-   });
-   use.setOnLongClickListener(v->{
-    new AlertDialog.Builder(a).setTitle("移除本地预设「"+title+"」？").setNegativeButton("取消",null)
-     .setPositiveButton("移除",(d,n)->{saved.remove(title);box.removeView(use);}).show();return true;
-   });box.addView(use);
+ private void interruptRoute(int i){
+  recovery[i].clear();routes[i].interrupt();
+ }
+ private void recoverRoute(int i,long now)throws Exception{
+  routes[i].interrupt();
+  YardRecovery back=recovery[i];
+  if(!back.available()||tries[i]<3)return;
+  Point tree=t.v.recoveryTree();
+  if(back.observe(now,tree!=null&&t.fresh())&&SystemClock.elapsedRealtime()<t.deadline&&press(i,tree.x,tree.y)){
+   back.tapped(now);waitUntil[i]=now+1300;
+   Log.i("DualLab","prep side="+i+" 点树回庭院");
+   a.note(Battle.SIDES[i]+" · 无法定位副本，点树回庭院");
   }
-  box.addView(a.txt("当前队伍  ·  点卡片可另存自定义名称",13,0xffb6d9f4));
-  for(int k=0;k<pics.size();k++){
-   int j=k;
-   ImageView card=new ImageView(a);card.setImageBitmap(pics.get(k));card.setScaleType(ImageView.ScaleType.FIT_CENTER);
-   card.setContentDescription("队伍卡片 "+(k+1));
-   box.addView(card,new LinearLayout.LayoutParams(-1,a.getResources().getDisplayMetrics().heightPixels/6));
-   card.setOnClickListener(x->{
-    if(!valid()||!t.manual)return;
-    dlg.dismiss();choose(i,pics.get(j),positions.get(j),saved,"");
-   });
+ }
+ private void navigateTap(int i,long now,Step step,String key,Point fixed,int wait)throws Exception{
+  Point center=key==null?fixed:t.v.find(key);
+  if(center==null||center.y<=0||!t.fresh()){interruptRoute(i);return;}
+  Route route=routes[i];
+  Route.Decision decision=route.next(step,center.x,center.y,now);
+  if(decision==Route.Decision.STUCK){recoverRoute(i,now);return;}
+  recovery[i].clear();
+  if(decision==Route.Decision.WAIT)return;
+  Point p=key==null?fixed:t.target(key);
+  if(p!=null&&SystemClock.elapsedRealtime()<t.deadline&&press(i,p.x,p.y)){
+   route.sent(step,center.x,center.y,SystemClock.elapsedRealtime());
+   waitUntil[i]=now+wait;
+   if(decision==Route.Decision.RETRY)a.note(Battle.SIDES[i]+" · 副本导航已重试 1/1");
   }
-  dlg.show();
  }
- void choose(int i,Bitmap pic,int y,Rosters saved,String label){
-  LinearLayout body=new LinearLayout(a);body.setOrientation(1);body.setPadding(40,10,40,10);
-  ImageView thumb=new ImageView(a);thumb.setImageBitmap(pic);thumb.setAdjustViewBounds(true);
-  body.addView(thumb,new LinearLayout.LayoutParams(-1,a.getResources().getDisplayMetrics().heightPixels/6));
-  EditText title=new EditText(a);title.setSingleLine();title.setText(label);title.setHint("自定义队伍名（可选）");
-  title.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
-  title.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);body.addView(title);
-  Button bind=new Button(a);bind.setText("保存为本地预设 · 不点击游戏");body.addView(bind);
-  body.addView(a.txt("保存会在本机记录队名和可见头像小图。请核对未显示的式神和装备。换装会确认游戏弹窗，可能转移御魂或契灵。",14,0xffffcd85));
-  ScrollView sc=new ScrollView(a);sc.addView(body);
-  AlertDialog d=new AlertDialog.Builder(a).setTitle(a.dashboard.name(i)+" · 核对阵容").setView(sc)
-   .setPositiveButton("选队并换装",(q,n)->pick(i,pic,y,label,true))
-   .setNeutralButton("只选队",(q,n)->pick(i,pic,y,label,false)).setNegativeButton("取消",null).create();
-  bind.setOnClickListener(v->{
-   if(!valid()||!t.manual)return;
-   String key=title.getText().toString().trim();
-   if(key.isEmpty()){title.setError("请输入预设名");return;}
-   Runnable store=()->{
-    if(!valid()||!t.manual)return;
-    if(saved.save(key,pic)){d.dismiss();a.note("已在本机保存，未点击游戏");menu();}
-    else title.setError("未能保存");
-   };
-   if(saved.names().contains(key))new AlertDialog.Builder(a).setTitle("替换同名本地预设？").setNegativeButton("取消",null)
-    .setPositiveButton("替换",(q,n)->store.run()).show();
-   else store.run();
-  });
-  d.show();
+ void navigateScroll(int i,long now,Vision v,boolean current)throws Exception{
+  Battle.DungeonSpec spec=Battle.spec(Battle.dungeon(plan.level));
+  if(v.has(spec.headerKey)&&!v.has(spec.menuKey)){
+   if(!v.scrollBoss(plan.level)){recoverRoute(i,now);return;}
+   if(v.picker()){
+    if(current||v.scrollLevel(plan.level)!=plan.level){
+     navigateTap(i,now,Step.CLOSE,null,new Point(334,325),1650);
+    }else{
+     interruptRoute(i);ready[i]=true;
+     for(int n=0;n<2;n++)if(plan.uses(n)&&!ready[n])return;
+     if(automatic)continueAuto();else hold("请核对预设队伍",true);
+     return;
+    }
+   }else if(v.scrollFire(plan.level)!=null){
+    if(v.scrollLevel(plan.level)==plan.level){
+     if(current){
+      ready[i]=true;
+      for(int n=0;n<2;n++)if(plan.uses(n)&&!ready[n])return;
+      continueAuto();return;
+     }
+     navigateTap(i,now,Step.PRESET,v.has("SC_PRESET")?"SC_PRESET":"BATTLE_LIST",null,1650);
+    }else{
+     int y=ScrollFloor.row(v,plan.level);
+     if(y>0)navigateTap(i,now,Step.FLOOR,null,new Point(156,y),1650);
+     else if(spec.id==Battle.EVO&&scrolls[i]<3){
+      interruptRoute(i);
+      boolean later=Battle.floor(plan.level)>spec.floorCount/2;
+      if(slide(i,156,later?600:135,later?135:600,370)){scrolls[i]++;waitUntil[i]=now+1100;}
+     }else recoverRoute(i,now);
+    }
+   }else interruptRoute(i);
+  }else if(v.has(spec.menuKey)&&v.recoveryTree()!=null){
+   // The two four-column menus have separate titles and distinct destinations.
+   navigateTap(i,now,Step.BOSS,null,new Point(200+Battle.target(plan.level)*309,270),1650);
+  }else if(v.has("EXPLORATION_GOTO_SOUL_ZONE","SOUL_MAP")&&v.recoveryTree()!=null&&v.has(spec.mapKey)){
+   navigateTap(i,now,Step.MAP,spec.mapKey,null,1650);
+  }else if(v.recoveryYard())navigateTap(i,now,Step.EXPLORE,"LANTERN",null,1650);
+  else recoverRoute(i,now);
  }
- void pick(int i,Bitmap pic,int y,String label,boolean swap){
-  if(!valid()||!t.manual)return;
-  reference=pic;cy=y;requestedName=label;requestedSwap=swap;run(PICK,i);
+ void select(int i,Bitmap pic,int y,int group,int number,boolean swap){
+  groups[i]=group;numbers[i]=number;reference=pic;cy=y;requestedPosition="";requestedSwap=swap;
+  run(PICK,i);
  }
- void friends(Bitmap list){
-  ImageView image=new ImageView(a);image.setImageBitmap(list);image.setAdjustViewBounds(true);
-  image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-  AlertDialog dlg=new AlertDialog.Builder(a).setTitle("点选好友昵称 · "+(plan.kind==Battle.LOCAL?Battle.SIDES[1-plan.leader]:plan.friend))
-    .setView(image).setNegativeButton("返回游戏翻页",null).create();
-  image.setOnTouchListener((view,e)->{
-   if(e.getAction()!=MotionEvent.ACTION_UP||!valid())return true;
-   Matrix inv=new Matrix();if(!image.getImageMatrix().invert(inv))return true;
-   float[] pos={e.getX(),e.getY()};inv.mapPoints(pos);
-   int x=(int)pos[0]+330,y=(int)pos[1]+160;
-   if(y<186||y>515||!((x>=434&&x<620)||(x>=729&&x<925)))return true;
-   cx=x-61;cy=y-17;
-   reference=Bitmap.createBitmap(list,cx-330,cy-160,122,34);
-   dlg.dismiss();run(MARK,plan.leader);return true;
-  });dlg.show();
+ void mark(Bitmap pic,int x,int y){
+  cx=x;cy=y;reference=pic;run(MARK,plan.leader);
  }
 }

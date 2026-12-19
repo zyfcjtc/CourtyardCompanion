@@ -8,28 +8,28 @@ import android.util.Base64;
 import android.widget.ImageView;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** User-taught title button only. No account fields, password entry, or challenge handling. */
 final class EntryLogin {
  final Main a;
  final SharedPreferences prefs;
- final AtomicBoolean[] processing=new AtomicBoolean[Instances.LIMIT];
  final LearnedButton[] buttons=new LearnedButton[Instances.LIMIT];
  final boolean[] sent=new boolean[Instances.LIMIT];
- final int[][] first=new int[Instances.LIMIT][];
+ final EntryAnchors.ServerLabel[] servers=new EntryAnchors.ServerLabel[Instances.LIMIT];
  volatile int mask,epoch,teach=-1,preview=-1;
  volatile int x,y;
+ private volatile int failedEpoch=-1;
  volatile long deadline;
  EntryLogin(Main main){
   a=main;prefs=a.getSharedPreferences("entry",0);
-  for(int i=0;i<processing.length;i++)processing[i]=new AtomicBoolean();
  }
  boolean busy(){return mask!=0||teach>=0||preview>=0;}
- boolean needs(int i){return a.active&&a.visible&&(mask&(1<<i))!=0&&SystemClock.elapsedRealtime()<deadline&&!processing[i].get();}
+ boolean needs(int i){return epoch!=failedEpoch&&a.active&&a.visible&&(mask&(1<<i))!=0&&SystemClock.elapsedRealtime()<deadline;}
  void cancel(){
+  boolean reading=busy();
   epoch++;mask=0;teach=preview=-1;
-  if(a.tasks!=null&&(a.bot==null||!a.bot.running))a.tasks.setText("任务中心");
+  java.util.Arrays.fill(servers,null);
+  if(reading)a.frames.releaseIfIdle();
  }
  void clear(){cancel();prefs.edit().clear().apply();}
  String key(int i){return "button."+a.slots[i].user;}
@@ -38,11 +38,11 @@ final class EntryLogin {
   catch(IllegalArgumentException ex){return null;}
  }
  void menu(){
-  if(busy()){cancel();a.note("已取消入口操作");return;}
+  if(busy()){cancel();a.note("已取消入口操作",RunSteps.Notice.LOGIN_STOPPED);return;}
   ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
   int saved=0;
   for(Main.Slot s:a.slots)if(s.id>=0){
-   int i=s.i;String name=a.dashboard.name(i);
+   int i=s.i;String name=a.dashboard.instance(i);
    if(read(i)!=null){
     saved|=1<<i;labels.add(name+" · 进入游戏");actions.add(()->resume(1<<i));
    }
@@ -55,58 +55,69 @@ final class EntryLogin {
  }
  void begin(String label){
   cancel();int token=epoch;deadline=SystemClock.elapsedRealtime()+25000;
-  a.tasks.setText("取消入口操作");a.note(label);
-  a.ui.postDelayed(()->{if(epoch==token&&busy()){cancel();a.note("入口识别已超时，请手动登录或重新学习");}},25000);
+  a.note(label,RunSteps.Notice.IDLE);
+  a.ui.postDelayed(()->{if(epoch==token&&busy()){cancel();a.note("入口识别已超时，请手动登录或重新学习",RunSteps.Notice.LOGIN_TIMEOUT);}},25000);
  }
  void learn(int i){
-  begin("请在"+a.dashboard.name(i)+"画面内点「进入游戏」文字中心。只预览按钮，请勿点账号或密码。");
+  begin("请在"+a.dashboard.instance(i)+"画面内点「进入游戏」文字中心。只预览按钮，请勿点账号或密码。");
   teach=i;
  }
  boolean onTap(int i,int px,int py){
   if(!busy())return false;
-  if(i!=teach){cancel();a.note("已取消入口操作，本次触摸未发送");return true;}
+  if(i!=teach){cancel();a.note("已取消入口操作，本次触摸未发送",RunSteps.Notice.LOGIN_STOPPED);return true;}
+  if(!EntryAnchors.enterPoint(px,py)){cancel();a.note("请在标题页点底部中央的「进入游戏」文字");return true;}
   teach=-1;preview=i;x=px;y=py;mask=1<<i;return true;
  }
  void resume(int selected){
   if(a.bot!=null&&a.bot.running||!a.visible||!a.active)return;
-  begin("仅在前台查找「进入游戏」，连续两次匹配后各点一次。选角和验证请手动完成。");
+  begin("在前台等待各自的默认区服加载完成，再点「进入游戏」。选角和验证请手动完成。");
   int use=0;
   for(Main.Slot s:a.slots)if(s.id>=0&&(selected&(1<<s.i))!=0){
-   buttons[s.i]=read(s.i);first[s.i]=null;sent[s.i]=false;
+   buttons[s.i]=read(s.i);servers[s.i]=new EntryAnchors.ServerLabel();sent[s.i]=false;
    if(buttons[s.i]!=null)use|=1<<s.i;
   }
   mask=use;if(mask==0){cancel();a.note("请先学习入口按钮");}
  }
- void frame(int i,ByteBuffer frame,long now){
-  int token=epoch;
-  if(!needs(i)||!processing[i].compareAndSet(false,true))return;
-  // Do not keep full frames. This buffer is only used while a user has an active request.
-  ByteBuffer copy=ByteBuffer.allocate(1280*720*4);ByteBuffer src=frame.duplicate();src.rewind();copy.put(src);copy.flip();
-  a.work.execute(()->{
-   try{
-    if(!valid(i,token,now))return;
-    if(preview==i){
-     LearnedButton b=LearnedButton.teach(copy,x,y);
-     a.ui.post(()->{if(valid(i,token,now)){cancel();show(i,b);}});
-     return;
-    }
-    int[] hit=buttons[i].find(copy),prev=first[i];first[i]=hit;
-    if(hit==null||prev==null||Math.abs(hit[0]-prev[0])>3||Math.abs(hit[1]-prev[1])>3)return;
-    if(!valid(i,token,now)||sent[i])return;
-    sent[i]=true;a.call(3,i,null,hit[0],hit[1]);
-    a.ui.post(()->{
-     if(epoch!=token)return;
-     mask&=~(1<<i);
-     if(mask==0){cancel();a.note("已点进入游戏，请在游戏内确认角色或验证");}
-    });
-   }catch(Exception e){
-    a.ui.post(()->{if(epoch==token){cancel();a.note("请在登录标题页点底部中央的「进入游戏」文字，或手动操作");}});
-   }finally{java.util.Arrays.fill(copy.array(),(byte)0);processing[i].set(false);}
-  });
+ void frame(int i,ByteBuffer frame,long now,int token){
+  try{
+   if(!valid(i,token,now))return;
+   if(preview==i){
+    LearnedButton b=LearnedButton.teach(frame,x,y);
+    a.ui.post(()->{if(valid(i,token,now)){cancel();show(i,b);}});
+    return;
+   }
+   EntryAnchors.ServerLabel server=servers[i];
+   int screen=a.slots[i].id;
+   int[] hit=buttons[i].find(frame);
+   if(!valid(i,token,now)||server==null||!server.learned(frame,hit,now))return;
+   if(!valid(i,token,now)||sent[i])return;
+   long until=deadline,expiry=now+1200;
+   String result=a.checked(()->valid(i,token,now)&&servers[i]==server&&a.slots[i].id==screen,
+       3,i,hit[0],hit[1],screen,(int)(until>>>32),(int)until,(int)SystemClock.elapsedRealtime(),
+       (int)(expiry>>>32),(int)expiry);
+   if("stale".equals(result)||"expired".equals(result)){server.reset();return;}
+   if(!"sent".equals(result)){fail(token,"未确认登录操作，已停止");return;}
+   if(epoch!=token)return;
+   sent[i]=true;
+   a.ui.post(()->{
+    if(epoch!=token)return;
+    int remaining=mask&~(1<<i);
+    if(remaining==0){cancel();a.note("已点进入游戏，请在游戏内确认角色或验证",RunSteps.Notice.WAIT);}
+    else mask=remaining;
+   });
+  }catch(Exception e){
+   android.util.Log.w("DualLab","entry button failed",e);
+   fail(token,"入口操作未确认，请手动检查游戏画面");
+  }
+ }
+ void fail(int token,String message){
+  if(epoch!=token||failedEpoch==token)return;
+  failedEpoch=token;
+  a.ui.post(()->{if(epoch==token){cancel();a.note(message,RunSteps.Notice.WAIT);}});
  }
  boolean valid(int i,int token,long now){
   long time=SystemClock.elapsedRealtime();
-  return epoch==token&&a.active&&a.visible&&a.slots[i].id>=0&&(mask&(1<<i))!=0&&time<deadline&&time-now<1200;
+  return epoch==token&&failedEpoch!=token&&a.active&&a.visible&&a.slots[i].id>=0&&(mask&(1<<i))!=0&&time<deadline&&time-now<1200;
  }
  void show(int i,LearnedButton b){
   int w=LearnedButton.W,h=LearnedButton.H;

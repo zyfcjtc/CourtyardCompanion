@@ -1,5 +1,6 @@
 """Export only source files selected here. No tools, signing keys or saved sessions."""
 import argparse
+from hashlib import sha256
 from pathlib import Path
 import re
 import tempfile
@@ -7,16 +8,49 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import assets
 
 ROOT = assets.ROOT
+ICON = "res/drawable-nodpi/courtyard_bunny.png"
+ICON_SHA256 = "b4d5c363f3b01680861229f2f912ec18f1ff035d7e3661290285daddc817a512"
 FILES = (
+    "src/BridgeCommand.java", "src/PrepDialogs.java", "src/DailyLane.java", "scripts/measure_device.py",
+    "tests/test_measure_device.py", "tests/InputBench.java", "tests/BridgeCommandTest.java",
+    "res/mipmap-anydpi/ic_launcher.xml",
+    "src/RunReport.java", "src/ResultRows.java", "src/ResultPage.java", "tests/RunReportTest.java",
+    "src/BattleLimit.java", "src/RunSteps.java", "src/RunCard.java", "tests/EnduranceReplay.java", "tests/IdentityReplay.java",
+    "tests/check_panel.py", "tests/check_time_limit.py", "tests/LimitRegression.java", "tests/RecoveryRegression.java", "tests/EntryDispatchRegression.java",
+    "tests/check_direct_start.py", "tests/DirectStartRegression.java",
+    "tests/BattleLimitTest.java", "tests/RunStepsTest.java", "tests/PlanStoreRegression.java",
+    "tests/SharedPreferences.java", "tests/RunHistoryRegression.java",
+    "src/PanelLease.java", "src/PanelPolicy.java", "src/PanelRun.java",
+    "src/RunHistory.java", "src/RunJournal.java", "tests/PanelPolicyTest.java", "tests/RunJournalTest.java",
+    "scripts/EntryCalibrate.java",
+    "tests/RunPlanTest.java", "tests/check_background.py", "tests/check_daily.py",
+    "tests/LoginProfileTest.java",
+    "tests/EntryPatchTest.java",
+    "tests/EntryAnchorsTest.java", "src/EntryWindow.java", "tests/EntryWindowTest.java",
+    "src/RunPlan.java", "src/ScrollFloor.java", "tests/ScrollReplay.java", "scripts/scrolls.py", "src/Renewal.java", "tests/RenewalTest.java",
+    "src/YardDaily.java", "tests/YardDailyTest.java",
+    "src/YardRecovery.java", "tests/YardRecoveryTest.java",
+    "src/DailyFinish.java", "tests/DailyFinishTest.java",
+    "src/DailyGameStop.java", "tests/DailyGameStopTest.java",
+    "tests/DailyShop.java", "tests/DailyShopReplay.java",
+    "src/LiveNames.java", "src/NameReader.java", "src/NameGlyph.java", "tests/NameGlyphReplay.java", "tests/NameReaderReplay.java",
+    "src/PlanStore.java",
+    "src/PlanManager.java",
+    "tests/LoginProfile.java",
+    "src/EntryPatch.java",
+    "src/EntryAnchors.java",
+    "src/PreviewPanel.java", "src/PreviewSky.java", "src/PreviewGesture.java", "tests/PreviewGestureTest.java",
+    "src/AutoEntry.java", "src/Hub.java", "src/HubArt.java",
     ".gitignore", "README.md", "BUILDING.md", "CALIBRATION.md", "AndroidManifest.xml", "build.sh",
+    "docs/single-player-plan.md",
     "scripts/assets.py", "scripts/export_source.py", "scripts/prepare.py",
-    "scripts/calibrate.py", "tests/replay.py", "tests/run.sh",
+    "scripts/calibrate.py", "tests/replay.py", "tests/bench_threads.py", "tests/run.sh",
     "src/Battle.java", "src/Bridge.java", "src/Dashboard.java", "src/EntryLogin.java",
-    "src/Instances.java", "src/Keep.java", "src/LearnedButton.java", "src/Main.java",
-    "src/Pad.java", "src/Preparation.java", "src/Preview.java", "src/Rosters.java",
+    "src/Instances.java", "src/Keep.java", "src/LearnedButton.java", "src/Main.java", "src/Frames.java",
+    "src/Pad.java", "src/Pairing.java", "src/RoomProof.java", "src/Preparation.java", "src/Preview.java", "src/Rosters.java",
     "src/Tasks.java", "src/TouchTargets.java", "src/Vision.java",
     "tests/BattleTest.java", "tests/InstancesTest.java", "tests/LearnedButtonTest.java",
-    "tests/Replay.java", "tests/TouchTargetsTest.java",
+    "tests/Replay.java", "tests/FramesRegression.java", "tests/RoomProofTest.java", "tests/RoomReplay.java", "tests/TouchTargetsTest.java",
 )
 PRIVATE = re.compile(
     r"/(?:Users|home)/[^/\s]+/|-----BEGIN [A-Z ]*PRIVATE KEY-----"
@@ -38,6 +72,14 @@ def read_source(path):
 
 def export(with_assets):
     files = {name: read_source(ROOT / name) for name in FILES}
+    # Only the approved launcher portrait may bypass the text-only source check.
+    icon = ROOT / ICON
+    if icon.resolve() != icon:
+        raise SystemExit("请勿使用符号链接作为桌面图标")
+    portrait = assets.read_file(icon.parent, icon.name)
+    if sha256(portrait).hexdigest() != ICON_SHA256:
+        raise SystemExit("桌面图标已变更，请复核后更新图标校验值")
+    files[ICON] = portrait
     name = "DualLab-source.zip"
     if with_assets:
         name = "DualLab-local-source.zip"

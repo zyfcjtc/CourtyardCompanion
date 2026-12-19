@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background>
+        <shape android:shape="rectangle">
+            <solid android:color="#043D4B" />
+        </shape>
+    </background>
+    <foreground>
+        <!-- Keep the square portrait just beyond the visible 72 of 108 dp. -->
+        <inset android:inset="16%">
+            <bitmap android:src="@drawable/courtyard_bunny"
+                android:gravity="fill" android:filter="true" />
+        </inset>
+    </foreground>
+</adaptive-icon>

@@ -4,27 +4,50 @@ import android.content.*;
 import android.os.*;
 import android.graphics.*;
 import android.view.*;
-import android.media.*;
+import android.hardware.display.DisplayManager;
 import android.widget.*;
 import android.util.Log;
 import rikka.shizuku.Shizuku;
 import java.util.concurrent.*;
 public class Main extends Activity implements ServiceConnection {
  final ExecutorService work=Executors.newSingleThreadExecutor();
+ final LiveNames names=new LiveNames(this);
+ final Frames frames=new Frames(this);
+ final Preview.Renderer renderer=new Preview.Renderer();
  final HandlerThread capture=new HandlerThread("frames");
  final Handler ui=new Handler(Looper.getMainLooper());
  volatile IBinder bridge;
- volatile boolean visible,active;
+ volatile boolean visible,active,closing,disposed,retiring;
+ Hub hub;
+ PanelRun panelRun;
+ private PowerManager power;
+ private KeyguardManager keys;
+ private final BroadcastReceiver off=new BroadcastReceiver(){
+  public void onReceive(Context context,Intent event){
+   if(!Intent.ACTION_SCREEN_OFF.equals(event.getAction()))return;
+   panelRun.restore();
+   if(opening){stopBoth();note("锁屏已取消排队中的启动操作");return;}
+   if(auto.busy())auto.cancel("屏幕已关闭，自动登录停止，请亮屏后重新启动");
+   login.cancel();
+   if(bot!=null&&bot.running)bot.cancel("屏幕已关闭，已停止自动操作，请核对当前游戏进度");
+  }
+ };
+ boolean interactiveUnlocked(){return power.isInteractive()&&!keys.isKeyguardLocked();}
+ boolean canAutomate(){return !disposed&&!closing&&interactiveUnlocked();}
+ void openPreview(){if(hub!=null)hub.preview();}
+
  volatile int limit=30,queue;
  volatile Tasks bot;
  boolean testing;
- Button tasks;
  TextView status;
- final Button[] launch=new Button[2]; volatile boolean opening;
+ private RunSteps.Notice notice=RunSteps.Notice.IDLE;
+ volatile boolean opening;
+ private volatile int cancelledLaunch=-1;
  final Slot[] slots=new Slot[Instances.LIMIT];
- LinearLayout more;
+ PreviewPanel previewPanel;
  Dashboard dashboard;
  EntryLogin login;
+ AutoEntry auto;PlanManager plans;
  boolean templates;
 
  final Shizuku.OnBinderReceivedListener ready=()->connect(true);
@@ -34,36 +57,152 @@ public class Main extends Activity implements ServiceConnection {
   if(Shizuku.checkSelfPermission()!=0){
    note("请允许 Shizuku 授权");if(ask)Shizuku.requestPermission(42);return;
   }
-  note("正在连接双屏服务…");
-  Shizuku.bindUserService(new Shizuku.UserServiceArgs(new ComponentName(this,Bridge.class)).daemon(false).processNameSuffix("dual").version(9),this);
+  note("正在连接预览服务…");
+  try{
+   int version=(int)getPackageManager().getPackageInfo(getPackageName(),0).getLongVersionCode();
+   Shizuku.bindUserService(new Shizuku.UserServiceArgs(new ComponentName(this,Bridge.class))
+     .daemon(false).processNameSuffix("dual").version(version),this);
+  }catch(android.content.pm.PackageManager.NameNotFoundException e){note("无法读取助手版本，请重新安装");}
  }
- public void onServiceConnected(ComponentName n,IBinder b){bridge=b;dashboard.refresh(false);}
- public void onServiceDisconnected(ComponentName n){bridge=null;stopBoth();note("连接已断开");}
- void note(String s){ui.post(()->status.setText(s));}
+ public void onServiceConnected(ComponentName n,IBinder b){
+  if(disposed)return;
+  IBinder old=bridge;bridge=b;
+  if(closing||old!=null&&old!=b&&(active||opening||retiring)){
+   dashboard.invalidate();stopBoth();return;
+  }
+  dashboard.refresh(false);
+ }
+ public void onServiceDisconnected(ComponentName n){
+  bridge=null;if(disposed)return;
+  if(active||opening||retiring)stopBoth();
+  dashboard.invalidate();note("连接已断开");
+ }
+ // Lifecycle updates and the foreground service read the same status. Raw
+ // notes stay in the local preview/log and never determine task outcomes.
+ static RunSteps.Stage taskStage(Tasks task){
+  switch(task.phase){
+   case Tasks.IDENTIFY:return RunSteps.Stage.NAMES;
+   case Tasks.DAILY:return RunSteps.Stage.DAILY;
+   case Tasks.PREP:return RunSteps.Stage.PREP;
+   case Tasks.ROOM:return RunSteps.Stage.ROOMS;
+   case Tasks.FIGHT:return RunSteps.Stage.BATTLE;
+   case Tasks.FINISH:return RunSteps.Stage.LEAVE;
+   case Tasks.HANA:return task.bonusPending()?RunSteps.Stage.BONUS:task.wantHana()?RunSteps.Stage.HANA:RunSteps.Stage.HOME;
+   case Tasks.SHUTDOWN:return RunSteps.Stage.CLOSE;
+   default:return null;
+  }
+ }
+ static boolean waiting(Tasks task){
+  return task.allowMember||task.manual&&!task.automaticPrep&&task.phase!=0;
+ }
+ String sessionTitle(boolean notification){
+  if(closing)return "正在结束所有画面";
+  if(retiring)return RunSteps.Stage.CLOSE.active;
+  if(auto.busy())return notification&&!visible?"正在后台自动登录":RunSteps.Stage.LOGIN.active;
+  if(opening)return notice==RunSteps.Notice.WAIT?notice.title(notification):"正在启动游戏";
+  if(active&&testing)return "正在测试触控";
+  if(login.busy())return "正在识别游戏入口";
+  Tasks task=bot;
+  if(task!=null&&task.running){
+   if(waiting(task))return RunSteps.Notice.WAIT.title(notification);
+   RunSteps.Stage step=taskStage(task);
+   return step==null?"任务进行中":step.running(task.plan,notification,task.timer.expired(SystemClock.elapsedRealtime()),task.results,task.total);
+  }
+  if(notice==RunSteps.Notice.COMPLETE&&RunHistory.writeFailed())return RunSteps.Notice.CHECK.title(notification);
+  return notice.title(notification);
+ }
+ void taskEnded(String message,RunJournal.Status outcome){
+  RunSteps.Notice result;
+  switch(outcome){
+   case COMPLETE:case CLOSED:result=RunSteps.Notice.COMPLETE;break;
+   case STOPPED:result=RunSteps.Notice.STOPPED;break;
+   case PARTIAL:result=RunSteps.Notice.PARTIAL;break;
+   case CLOSE_UNCLEAR:result=RunSteps.Notice.CHECK;break;
+   default:result=RunSteps.Notice.FAILED;
+  }
+  note(message,result);
+ }
+ void note(String s){note(s,null);}
+ void note(String s,RunSteps.Notice next){
+  int serial=queue;
+  ui.post(()->{
+   if(disposed)return;
+   if(next!=null&&serial==queue)notice=next;
+   status.setText(s);
+   if(hub!=null)hub.record(s);
+   if(visible&&hub!=null&&hub.tab==Hub.PREVIEW){
+    if(active)previewPanel.updateControls();else updateMeter();
+   }
+   Keep.update(this);
+  });
+ }
  String call(int op,int i,Surface surf,int... args)throws Exception{
+  return transaction(null,null,op,i,surf,args);
+ }
+ String timed(Tasks task,int i,int x,int y,long issued,long until,long frameExpiry)throws Exception{
+  return transaction(task,null,3,i,null,x,y,slots[i].id,(int)(until>>>32),(int)until,(int)issued,(int)(frameExpiry>>>32),(int)frameExpiry);
+ }
+ String checked(java.util.function.BooleanSupplier valid,int op,int i,int... args)throws Exception{
+  return transaction(null,valid,op,i,null,args);
+ }
+ private String transaction(Tasks source,java.util.function.BooleanSupplier valid,int op,int i,Surface surf,int... args)throws Exception{
   Parcel p=Parcel.obtain(),q=Parcel.obtain();
   try{p.writeInt(i);if(surf!=null)surf.writeToParcel(p,0);for(int a:args)p.writeInt(a);
-   if(bridge==null||!bridge.transact(op,p,q,0))throw new Exception("服务未连接");
-   q.readException();return q.readString();
+   IBinder service=bridge;
+   if((op==2||op==3||op==5||op==8||op==DailyFinish.STOP_OWNER||op==PanelLease.BEGIN||op==PanelLease.PULSE||op==PanelLease.PROBE)
+      &&(!active||!canAutomate()||slots[i].id<=0))throw new IllegalStateException("当前虚拟屏无法操作");
+   // Power and keyguard checks may block. Revalidate the exact run and frame immediately before sending.
+   if(source!=null&&(source!=bot||source.generation!=source.frameToken||!source.fresh()||
+     service!=bridge||source.battleService!=service||source.battleQueue!=queue||
+     source.battleScreens[i]!=slots[i].id||args[2]!=slots[i].id||disposed||closing))
+    return "stale";
+   if(valid!=null&&(service!=bridge||!valid.getAsBoolean()))return "stale";
+   if(source!=null&&source.timer.wrapRequested())return "wrapped";
+   long started=System.nanoTime();
+   if(service==null||!service.transact(op,p,q,0))throw new Exception("服务未连接");
+   q.readException();
+   String response=q.readString();
+   if((op==3||op==5)&&("sent".equals(response)||"".equals(response)))
+    Log.i("DualLab","input op="+op+" us="+((System.nanoTime()-started)/1000));
+   return response;
   }finally{p.recycle();q.recycle();}
  }
  class Slot implements SurfaceHolder.Callback{
-  int i; volatile int user=-1; LinearLayout panel; SurfaceView view; TextView label; volatile Preview preview;
+  int i; volatile int user=-1; PreviewPanel.Card panel; SurfaceView view; Pad pad; volatile Preview preview;
+  private IBinder screenService;
   volatile int id=-1; int before,delivered;long last;
   Slot(int num){i=num;}
-  void open(boolean game)throws Exception{
+  void open(boolean game,int serial)throws Exception{
    Preview p=new Preview(Main.this,i,new Handler(capture.getLooper()));
    preview=p; before=delivered=0;last=SystemClock.elapsedRealtime();
    FutureTask<Void> f=new FutureTask<>(()->{p.init();p.window(view.getHolder().getSurface());return null;});
    p.h.post(f);f.get(5,TimeUnit.SECONDS);
-   id=Integer.parseInt(call(1,i,p.source));
-   note("屏幕 "+id+"   "+call(2,i,null,game?1:0,user));
+   if(!launching(serial)){close();return;}
+   screenService=bridge;
+   id=Integer.parseInt(transaction(null,()->launching(serial)&&bridge==screenService,1,i,p.source));
+   if(!launching(serial)){close();return;}
+   if(game){
+    int original=user,screen=id;
+    String response=checked(()->launching(serial)&&bridge==screenService&&user==original&&id==screen,2,i,1,original);
+    if("stale".equals(response)){close();return;}
+    note("屏幕 "+id+"   "+response);return;
+   }
+   FutureTask<Void> test=new FutureTask<>(()->{
+    if(launching(serial)&&preview==p){
+     Display display=getSystemService(DisplayManager.class).getDisplay(id);
+     if(display==null||id<=0)throw new IllegalStateException("测试屏不可用");
+     pad=new Pad(Main.this,display,i,panelRun.probing());pad.show(); // Dismissed automatically on display removal.
+    }
+    return null;
+   });
+   ui.post(test);test.get(5,TimeUnit.SECONDS);
   }
   public void surfaceCreated(SurfaceHolder h){}
   public void surfaceChanged(SurfaceHolder h,int fmt,int w,int ht){
    Preview p=preview;if(p!=null)p.h.post(()->p.window(h.getSurface()));
   }
   public void surfaceDestroyed(SurfaceHolder h){
+   gesture.cancel();
    Preview p=preview;if(p==null)return;
    FutureTask<Void> f=new FutureTask<>(()->{p.window(null);return null;});p.h.post(f);
    try{f.get(1,TimeUnit.SECONDS);}catch(Exception ignored){}
@@ -72,42 +211,130 @@ public class Main extends Activity implements ServiceConnection {
    Preview p=preview;if(p==null||id<0)return "待机";
    long now=SystemClock.elapsedRealtime(),dt=Math.max(1,now-last);
    int a=p.received,b=p.shown;
+   if(dt<250)return "正在采样…";
    String line="采集 "+Math.round(1000f*(a-before)/dt)+"   预览 "+Math.round(1000f*(b-delivered)/dt)+" FPS";
    before=a;delivered=b;last=now;return line;
   }
-  float x0,y0;long down;
+  final PreviewGesture gesture=new PreviewGesture();
+  boolean blockedByTask(Tasks owner){
+   return owner!=null&&owner.running&&!owner.manual&&owner.controls(i)&&!owner.manualMember(i);
+  }
   boolean touch(MotionEvent e){
+   if(retiring){gesture.cancel();return true;}
    if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
-    x0=e.getX();y0=e.getY();down=e.getEventTime();return true;
+    Tasks owner=bot;
+    int version=owner==null?-1:owner.generationFrame,entryId=auto.epoch,buttonId=login.epoch;
+    boolean blocked=blockedByTask(owner);
+    gesture.begin(id,view.getWidth(),view.getHeight(),e.getX(),e.getY(),e.getEventTime(),
+     ()->owner==bot&&entryId==auto.epoch&&buttonId==login.epoch&&
+       (owner==null||owner.generationFrame==version&&blocked==blockedByTask(owner)));
+    return true;
    }
+   if(e.getActionMasked()==MotionEvent.ACTION_CANCEL)gesture.cancel();
    if(e.getActionMasked()!=MotionEvent.ACTION_UP)return true;
-   int d=id;if(d<0||!active)return true;
-   if(login.onTap(i,(int)(x0*1280/view.getWidth()),(int)(y0*720/view.getHeight())))return true;
-   if(bot!=null&&bot.running&&!bot.manual&&bot.controls(i)&&!bot.manualMember(i)){bot.interrupt();return true;}
-   float sx=1280f/view.getWidth(),sy=720f/view.getHeight();
-   int x=Math.min(1279,Math.max(0,(int)(x0*sx))),y=Math.min(719,Math.max(0,(int)(y0*sy)));
-   int x1=Math.min(1279,Math.max(0,(int)(e.getX()*sx))),y1=Math.min(719,Math.max(0,(int)(e.getY()*sy)));
-   int duration=(int)Math.min(1200,Math.max(140,e.getEventTime()-down));
-   int version=bot==null?-1:bot.generationFrame;
+   int d=id;
+   java.util.function.BooleanSupplier session=gesture.session();
+   if(!gesture.end(d,view.getWidth(),view.getHeight(),e.getX(),e.getY())||!active)return true;
+   if(auto.busy()){auto.cancel("触摸已中止自动登录");return true;}
+   if(login.onTap(i,gesture.x,gesture.y))return true;
+   if(blockedByTask(bot)){bot.interrupt();return true;}
+   int x=gesture.x,y=gesture.y,x1=gesture.x1,y1=gesture.y1;
+   int duration=(int)Math.min(1200,Math.max(140,e.getEventTime()-gesture.down));
    work.execute(()->{try{
-    if(d!=id||!active||bot!=null&&(bot.generationFrame!=version||bot.running&&!bot.manual&&bot.controls(i)&&!bot.manualMember(i)))return;
-    if(Math.abs(x-x1)+Math.abs(y-y1)>22)call(5,i,null,x,y,x1,y1,duration);else call(3,i,null,x,y);
+    java.util.function.BooleanSupplier current=()->d==id&&active&&session.getAsBoolean()&&!blockedByTask(bot);
+    if(!current.getAsBoolean())return;
+    if(Math.abs(x-x1)+Math.abs(y-y1)>22)checked(current,5,i,x,y,x1,y1,duration);
+    else checked(current,3,i,x,y);
    }catch(Exception ex){note(ex.toString());}});
    return true;
   }
   void close(){
-   try{if(id>=0&&bridge!=null)call(4,i,null);}catch(Exception e){note(e.toString());}
-   id=-1;Preview p=preview;preview=null;if(p!=null)p.h.post(p::close);
+   try{if(id>=0&&screenService!=null)checked(()->bridge==screenService,4,i);}catch(Exception e){note(e.toString());}
+   screenService=null;
+   names.clear(i);id=-1;Preview p=preview;preview=null;if(p!=null)p.h.post(p::close);
   }
  }
+ private AlertDialog endDialog;
+ private boolean canEnd(int serial){
+  return active&&queue==serial&&!closing&&!retiring&&!disposed&&!isFinishing()&&!isDestroyed();
+ }
+ private void dismissEnd(){
+  if(endDialog!=null){endDialog.dismiss();endDialog=null;}
+ }
+ // Only a user request to release the displays needs confirmation. Interrupts stay immediate.
+ void requestEnd(){
+  int serial=queue;
+  if(!canEnd(serial)||endDialog!=null&&endDialog.isShowing())return;
+  if(testing){stopBoth();return;}
+  String action=plans.hasPair()?"全部结束":"结束预览";
+  endDialog=new AlertDialog.Builder(this).setTitle(action+"？")
+   .setMessage("将停止当前任务并关闭所有游戏画面，进行中的战斗可能中断。")
+   .setNegativeButton("取消",null)
+   .setPositiveButton(action,(d,k)->{if(d==endDialog&&canEnd(serial))stopBoth();})
+   .setOnDismissListener(d->{if(d==endDialog)endDialog=null;}).show();
+ }
  void stopBoth(){
-  queue++;opening=false;
-  if(bot!=null)bot.stop("任务已停止");login.cancel();active=false;
-  work.execute(()->{for(Slot s:slots)s.close();stopService(new Intent(this,Keep.class));ui.post(()->layoutExtras(0));note("全部画面已结束");});
+  dismissEnd();names.cancelExpiry();
+  if(closing)return;
+  panelRun.restore();closing=true;auto.cancel(null);queue++;opening=false;
+  boolean interrupted=bot!=null&&bot.running;
+  if(interrupted)bot.cancel("任务已停止，正在关闭游戏画面");login.cancel();active=false;
+  frames.releaseIfIdle();
+  work.execute(()->{for(Slot s:slots)s.close();stopService(new Intent(this,Keep.class));ui.post(()->{
+   if(bot!=null){bot.prep=null;bot.pair=null;bot.gate=null;}
+   closing=false;
+   if(!disposed){
+    layoutExtras(0);for(Slot s:slots){s.pad=null;s.panel.showScreen(false);}
+    if(bridge!=null&&dashboard.current==null&&!dashboard.failed)dashboard.refresh(false);
+   }
+  });if(!interrupted)note("全部画面已结束");});
+ }
+ // A successful daily may retire only the slots selected for this run.
+ void finishGames(Tasks source,DailyFinish end,String message){
+  if(source.generation!=end.generation||source.phase!=Tasks.SHUTDOWN||!source.running)return;
+  boolean ownerOnly=end.dailyMask==1;
+  panelRun.restore();
+  if(retiring||!source.current(end)||!end.authorized(SystemClock.elapsedRealtime())){
+   source.stop((ownerOnly?"本体":"双号")+"状态已变化，未关闭游戏");return;
+  }
+  dismissEnd();retiring=true;
+  for(Slot slot:slots)if((end.dailyMask&(1<<slot.i))!=0)slot.gesture.cancel();
+  hub.refresh();
+  work.execute(()->{
+   int stopped=0;
+   try{
+    if(source.current(end)&&end.authorized(SystemClock.elapsedRealtime())){
+     java.util.function.BooleanSupplier valid=()->retiring&&source.current(end)&&end.authorized(SystemClock.elapsedRealtime());
+     int mask=Integer.parseInt(ownerOnly?checked(valid,DailyFinish.STOP_OWNER,0,end.user0,end.display0)
+       :checked(valid,8,0,end.user0,end.display0,end.user1,end.display1));
+     if(mask>0&&(mask&~end.dailyMask)==0&&bridge==end.service&&queue==end.serial){
+      stopped=mask;
+      for(int i=0;i<2;i++)if((mask&(1<<i))!=0)slots[i].close();
+     }
+    }
+   }catch(Exception ex){Log.w("DualLab","daily shutdown failed",ex);}
+   int mask=stopped;
+   ui.post(()->{
+    retiring=false;
+    if(disposed||closing||queue!=end.serial)return;
+    for(int i=0;i<2;i++)if((mask&(1<<i))!=0&&slots[i].id<0)slots[i].panel.showScreen(false);
+    boolean any=false;
+    for(Slot slot:slots)if(slot.id>=0)any=true;
+    if(!any){active=false;stopService(new Intent(this,Keep.class));}
+    if(source.generation==end.generation&&source.running){
+     String outcome=mask==3?"已关闭本体和分身":mask==1?(ownerOnly?"已关闭本体":"已关闭本体，分身待核对"):
+       mask==2?"已关闭分身，本体待核对":"未确认关闭，请检查 Shizuku 和实例状态";
+     Log.i("DualLab","daily shutdown mask="+mask+" "+outcome);
+     source.finishShutdown(message+" · "+outcome,mask);
+     source.prep=null;source.pair=null;source.gate=null;
+    }
+    updateMeter();hub.refresh();
+   });
+  });
  }
  void start(int side){
-  if(side>=0&&slots[side].user<0){dashboard.refresh(true);return;}
-  openSet(side<0?3:1<<side,side<0);
+  if(side< -1||side>=slots.length)return;
+  openSet(side<0?plans.taskMask():1<<side,side<0);
  }
  void layoutExtras(int mask){
   boolean any=false;
@@ -115,109 +342,176 @@ public class Main extends Activity implements ServiceConnection {
    boolean show=(mask&(1<<i))!=0||slots[i].id>=0;
    slots[i].panel.setVisibility(show?View.VISIBLE:View.GONE);any|=show;
   }
-  more.setVisibility(any?View.VISIBLE:View.GONE);
+  previewPanel.extras.setVisibility(any?View.VISIBLE:View.GONE);
  }
  void openSet(int mask,boolean test){
+  if(!canAutomate()||!visible||retiring){note("请等所有画面结束后再启动");return;}
   if(bridge==null){connect(true);return;}
-  if(opening||bot!=null&&bot.running||login.busy()){note("请先结束任务或等待启动完成");return;}
+  if(opening||bot!=null&&bot.running||login.busy()||auto.busy()){note("请先结束任务或等待启动完成");return;}
   if(active&&(test||testing)){note("请先结束当前画面");return;}
+  if(!dashboard.canLaunch(mask,test)){note("无法确认所选实例，请在设置中重新检测");return;}
+  dismissEnd();names.open(mask,test);notice=RunSteps.Notice.IDLE;
   opening=true;testing=test;active=true;int serial=++queue;layoutExtras(mask);
-  startForegroundService(new Intent(this,Keep.class));
+  for(Slot s:slots)if((mask&(1<<s.i))!=0)s.panel.showScreen(true);
+  try{startForegroundService(new Intent(this,Keep.class));}
+  catch(RuntimeException ex){
+   finishLaunch("无法启动前台服务，请返回助手检查后台运行设置",RunSteps.Notice.FAILED);return;
+  }
+  updateMeter();
   work.execute(()->advance(mask,test,serial));
  }
+ boolean launching(int serial){return serial==queue&&serial!=cancelledLaunch&&active&&!closing&&!disposed;}
+ // Cancel just the queue started by this login. Already running displays belong to the user.
+ void cancelLaunch(int serial){
+  if(!opening||!launching(serial))return;
+  cancelledLaunch=serial;
+  work.execute(()->{
+   if(serial==queue&&opening&&active&&!closing&&!disposed)
+    finishLaunch("已停止登录，未继续启动剩余实例",null); // AutoEntry has already reported the reason.
+  });
+ }
  void advance(int mask,boolean test,int serial){
-  if(serial!=queue||!active){opening=false;return;}
+  if(!launching(serial))return;
   for(Slot s:slots)if((mask&(1<<s.i))!=0&&s.id<0){
-   try{s.open(!test);}
+   try{s.open(!test,serial);}
    catch(Exception ex){
-    s.close();finishLaunch("启动失败，请重新检测游戏或检查 Shizuku");return;
+    s.close();if(launching(serial))finishLaunch("启动失败，请重新检测游戏或检查 Shizuku",RunSteps.Notice.FAILED);return;
    }
+   if(!launching(serial))return; // stopBoth has already queued the releases.
    if(!test&&(mask>>(s.i+1))!=0){
-    note("请先为"+dashboard.name(s.i)+"选择对应实例。游戏打开后自动启动下一个。");
+    if(!auto.busy())note("请先为"+dashboard.instance(s.i)+"选择对应实例。游戏打开后自动启动下一个。",RunSteps.Notice.WAIT);
     waitForGame(s,mask&~(1<<s.i),serial,SystemClock.elapsedRealtime()+60000);
     return;
    }
   }
-  finishLaunch(test?"分别点击两侧检查触控":"请核对系统选择器与角色，已登录可在「实例与登录」学习入口");
+  finishLaunch(test?(mask==1?"点击本体画面检查触控":"分别点击两个画面检查触控"):"请核对系统选择器与角色，已登录可在「实例与登录」学习入口",RunSteps.Notice.IDLE);
  }
  void waitForGame(Slot s,int remaining,int serial,long until){
-  ui.postDelayed(()->work.execute(()->{
-   if(!active||serial!=queue)return;
-   if(SystemClock.elapsedRealtime()>=until){finishLaunch("未确认上一屏已打开，请检查选择器并单独启动剩余实例");return;}
-   try{
-    if(s.preview!=null&&s.preview.received>0&&"1".equals(call(7,s.i,null))){
-     advance(remaining,false,serial);return;
-    }
-   }catch(Exception unsupported){finishLaunch("系统无法确认游戏状态，请手动启动剩余实例");return;}
-   waitForGame(s,remaining,serial,until);
-  }),900);
+  ui.postDelayed(()->{
+   if(!launching(serial))return;
+   work.execute(()->{
+    if(!launching(serial))return;
+    if(SystemClock.elapsedRealtime()>=until){finishLaunch("未确认上一屏已打开，请检查选择器并单独启动剩余实例",RunSteps.Notice.WAIT);return;}
+    try{
+     if(s.preview!=null&&s.preview.received>0&&"1".equals(call(7,s.i,null))){
+      advance(remaining,false,serial);return;
+     }
+    }catch(Exception unsupported){finishLaunch("系统无法确认游戏状态，请手动启动剩余实例",RunSteps.Notice.WAIT);return;}
+    waitForGame(s,remaining,serial,until);
+   });
+  },900);
  }
- void finishLaunch(String message){
+ void finishLaunch(String message,RunSteps.Notice next){
   boolean any=false;for(Slot s:slots)if(s.id>=0)any=true;
   if(!any){active=false;stopService(new Intent(this,Keep.class));}
-  opening=false;ui.post(()->layoutExtras(0));note(message);
+  opening=false;
+  ui.post(()->{
+   if(disposed||opening)return;
+   if(!active)dismissEnd();
+   layoutExtras(0);
+   for(Slot s:slots)if(s.id<0)s.panel.showScreen(false);
+   updateMeter();
+  });
+  if(!auto.busy())note(message,next);
  }
  TextView txt(String t,int size,int color){TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setTextColor(color);v.setPadding(16,8,16,8);return v;}
- void button(LinearLayout row,String name,Runnable action){
-  Button b=new Button(this);b.setText(name);b.setTextSize(15);b.setOnClickListener(v->action.run());row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+ void controlCurrent(){
+   if(retiring){note("正在关闭游戏，请稍候");return;}
+   if(auto.busy()){auto.cancel("已停止自动登录");return;}
+   if(login.busy()){login.cancel();note("已停止入口识别",RunSteps.Notice.LOGIN_STOPPED);return;}
+   if(bot!=null&&bot.running){if(bot.manual)bot.confirm();else bot.interrupt();}
  }
  public void onCreate(Bundle state){
   super.onCreate(state);capture.start();
+  power=getSystemService(PowerManager.class);keys=getSystemService(KeyguardManager.class);
+  registerReceiver(off,new IntentFilter(Intent.ACTION_SCREEN_OFF));
   for(int i=0;i<slots.length;i++)slots[i]=new Slot(i);
-  dashboard=new Dashboard(this);login=new EntryLogin(this);
+  dashboard=new Dashboard(this);login=new EntryLogin(this);auto=new AutoEntry(this);plans=new PlanManager(this);
   try{java.util.List<String> files=java.util.Arrays.asList(getAssets().list(""));
    templates=files.contains("templates.txt")&&files.contains("controls.dat")&&files.contains("FIRE.png");
   }catch(Exception ignored){}
 
-  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xff0c1622);root.setPadding(24,24,24,24);
-  root.setOnApplyWindowInsetsListener((v,w)->{Insets a=w.getInsets(WindowInsets.Type.systemBars());v.setPadding(24+a.left,20+a.top,24+a.right,20+a.bottom);return w;});
-  LinearLayout top=new LinearLayout(this);root.addView(top);
-  top.addView(txt("双屏实验室",21,-1),new LinearLayout.LayoutParams(0,-2,1));
-  button(top,"实例与登录",()->dashboard.refresh(true));
-  button(top,"预览 30 FPS",()->{
-   limit=limit==30?60:limit==60?15:30;
-   ((Button)top.getChildAt(2)).setText("预览 "+limit+" FPS");
-  });
-  button(top,"任务中心",()->{
-   if(login.busy()){login.cancel();note("已停止入口识别");return;}
-   if(!templates){new AlertDialog.Builder(this).setTitle("当前为基础版").setMessage("可使用多开、触控和学习「进入游戏」按钮。日常和御魂任务需要自备识图素材，请参阅仓库中的 CALIBRATION.md。").setPositiveButton("知道了",null).show();return;}
-   if(bot!=null&&bot.running){if(bot.manual){bot.confirm();return;}bot.interrupt();return;}
-   if(!active||testing||opening||slots[0].id<0&&slots[1].id<0){note("请先启动要使用的账号");return;}
-   if(bot==null)bot=new Tasks(this);
-   bot.menu();
-  });tasks=(Button)top.getChildAt(3);tasks.setTextColor(0xff74ecd2);
-  status=txt("等待 Shizuku…",14,0xff6edfc9);status.setMaxLines(2);root.addView(status);
-  LinearLayout views=new LinearLayout(this);root.addView(views,new LinearLayout.LayoutParams(-1,0,1));
-  more=new LinearLayout(this);root.addView(more,new LinearLayout.LayoutParams(-1,0,1));more.setVisibility(View.GONE);
-  for(Slot s:slots){
-   LinearLayout col=s.panel=new LinearLayout(this);col.setOrientation(1);col.setPadding(10,10,10,10);(s.i<2?views:more).addView(col,new LinearLayout.LayoutParams(0,-1,1));
-   s.label=txt("",14,-1);col.addView(s.label);s.view=new SurfaceView(this);
-   s.view.getHolder().setFixedSize(1280,720);s.view.getHolder().addCallback(s);
-   FrameLayout box=new FrameLayout(this);box.setBackgroundColor(0xff162738);
-   box.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-    int w=Math.min(r-l,(b-t)*16/9);s.view.setLayoutParams(new FrameLayout.LayoutParams(w,w*9/16,Gravity.CENTER));
-   });
-   s.view.setOnTouchListener((v,e)->s.touch(e));
-   box.addView(s.view);col.addView(box,new LinearLayout.LayoutParams(-1,0,1));
-  }
-  LinearLayout row=new LinearLayout(this);root.addView(row);
-  button(row,"启动本体",()->start(0));button(row,"启动分身",()->start(1));
-  launch[0]=(Button)row.getChildAt(0);launch[1]=(Button)row.getChildAt(1);
-  button(row,"触控测试",()->start(-1));button(row,"转入后台",()->moveTaskToBack(true));button(row,"全部结束",this::stopBoth);
-  setContentView(root);
-  ui.post(new Runnable(){public void run(){
-   if(isDestroyed())return;
-   for(Slot s:slots){
-    if(s.i<2)launch[s.i].setEnabled(!opening&&s.id<0);
-    s.label.setText((active&&testing?"触控测试":dashboard.name(s.i))+(s.id<0?"   待机":"    Display "+s.id+"    "+s.rate()));
-    s.label.setSingleLine(true);
-   }
-   ui.postDelayed(this,1000);
-  }});
+  panelRun=new PanelRun(this);
+  previewPanel=new PreviewPanel(this);
+  hub=new Hub(this,previewPanel);
+  setContentView(hub.base);
+  Keep.attach(this);
+  hub.show(Hub.HOME);
   Shizuku.addRequestPermissionResultListener(perm);Shizuku.addBinderReceivedListenerSticky(ready);
  }
- protected void onStart(){super.onStart();visible=true;}
- protected void onStop(){visible=false;login.cancel();super.onStop();}
- public void onBackPressed(){moveTaskToBack(true);}
- protected void onDestroy(){Shizuku.removeBinderReceivedListener(ready);Shizuku.removeRequestPermissionResultListener(perm);stopBoth();capture.quitSafely();super.onDestroy();}
+ private final Runnable meter=this::refreshMeter;
+ void updateMeter(){
+  ui.removeCallbacks(meter);
+  for(Slot s:slots)s.last=0;
+  refreshMeter();
+ }
+ private void refreshMeter(){
+  if(!visible||disposed||hub.tab!=Hub.PREVIEW)return;
+  for(Slot s:slots){
+   if(s.i>=2&&s.id<0)continue;
+   Preview p=s.preview;
+   if(p!=null&&s.last==0){s.before=p.received;s.delivered=p.shown;s.last=SystemClock.elapsedRealtime();}
+   s.panel.update();
+  }
+  previewPanel.updateControls();
+  if(active||closing)ui.postDelayed(meter,1000);
+ }
+ @Override protected void onStart(){
+  super.onStart();visible=true;auto.onShown();
+  if(bridge!=null&&!active&&!opening&&!closing&&!retiring)dashboard.refresh(false);
+  hub.refresh();updateMeter();
+  if(active)Keep.update(this);
+ }
+ @Override public boolean dispatchTouchEvent(MotionEvent e){
+  return panelRun!=null&&panelRun.touch(e)||super.dispatchTouchEvent(e);
+ }
+ @Override public boolean dispatchKeyEvent(KeyEvent e){
+  if(panelRun!=null&&panelRun.key(e))return true;
+  return super.dispatchKeyEvent(e);
+ }
+ @Override protected void onPause(){panelRun.paused();super.onPause();}
+ @Override protected void onStop(){
+  dismissEnd();visible=false;ui.removeCallbacks(meter);auto.onHidden();if(login.busy())login.cancel();
+  if(bot!=null)bot.onHidden();
+  frames.releaseIfIdle();
+  if(active){Keep.update(this);Log.i("DualLab","console background · login="+auto.busy());}
+  super.onStop();
+ }
+ @Override public void onWindowFocusChanged(boolean focused){
+  super.onWindowFocusChanged(focused);
+  if(hub==null||disposed)return;
+  if(focused)hub.refresh();else if(panelRun.off())panelRun.restore();
+  if(active)Keep.update(this);
+ }
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+  super.onRequestPermissionsResult(request,permissions,results);
+  if(hub!=null&&!disposed)hub.refresh();
+  if(active)Keep.update(this);
+ }
+ @Override public void onConfigurationChanged(android.content.res.Configuration c){
+  super.onConfigurationChanged(c);
+  for(Slot s:slots)s.gesture.cancel();
+  if(hub!=null)hub.resize();
+  if(plans!=null)plans.resize();
+ }
+ @Override protected void onNewIntent(Intent intent){
+  super.onNewIntent(intent);
+  if(Keep.requestsEnd(this,intent.getAction()))requestEnd();
+  else if(hub!=null&&Keep.CONSOLE.equals(intent.getAction()))hub.show(Hub.HOME);
+ }
+ @Override public void onBackPressed(){
+  if(panelRun.running()){panelRun.restore();return;}
+  if(hub.tab==Hub.RESULTS)hub.backFromResults();
+  else if(hub.tab!=Hub.HOME)hub.show(Hub.HOME);else moveTaskToBack(true);
+ }
+ @Override protected void onDestroy(){
+  disposed=true;panelRun.destroy();unregisterReceiver(off);Keep.detach(this);hub.dispose();ui.removeCallbacks(meter);
+  Shizuku.removeBinderReceivedListener(ready);Shizuku.removeRequestPermissionResultListener(perm);
+  stopBoth();
+  // stopBoth queues the display releases before the last capture callback.
+  work.execute(()->new Handler(capture.getLooper()).post(()->{
+   capture.quitSafely();work.shutdown();
+  }));
+  super.onDestroy();
+ }
 }

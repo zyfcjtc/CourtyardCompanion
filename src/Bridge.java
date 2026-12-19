@@ -5,15 +5,16 @@ import android.os.*;
 import android.view.*;
 import java.io.*;
 import java.lang.reflect.*;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.*;
-public class Bridge extends Binder {
+public class Bridge extends Binder implements DailyGameStop.Session {
 
+ static final String LAUNCHED="已发送启动请求";
  final int[] launched=new int[Instances.LIMIT];
  final VirtualDisplay[] screens=new VirtualDisplay[Instances.LIMIT];
  private Context base;
- public Bridge(){}
- public Bridge(Context ctx){base=ctx;}
+ private final PanelLease panel=new PanelLease();
+ public Bridge(){java.util.Arrays.fill(launched,-1);}
+ public Bridge(Context ctx){this();base=ctx;}
  DisplayManager manager() throws Exception{
   if(base==null){
    Class<?> c=Class.forName("android.app.ActivityThread");
@@ -37,20 +38,15 @@ public class Bridge extends Binder {
   screens[i]=manager().createVirtualDisplay("DualLab-"+i,1280,720,240,s,flags);
   return screens[i].getDisplay().getDisplayId();
  }
+ private static final boolean DIRECT_INPUT=BridgeCommand.forwards(
+   new File(BridgeCommand.INPUT),new File(BridgeCommand.CMD));
  static String run(String... args)throws Exception{
-  java.lang.Process p=new ProcessBuilder(args).redirectErrorStream(true).start();
-  if(!p.waitFor(10,TimeUnit.SECONDS)){p.destroy();throw new IOException("执行超时");}
-  BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()));
-  StringBuilder result=new StringBuilder();
-  for(String line;(line=r.readLine())!=null;)result.append(line).append("\n");
-  String msg=result.toString();
-  if(p.exitValue()!=0||msg.contains("Error:")||msg.contains("Exception"))throw new IOException("系统不支持该操作或权限不足");
-  return msg;
+  return BridgeCommand.execute(BridgeCommand.route(DIRECT_INPUT,args),10000);
  }
- int current() throws Exception{
+ public int current() throws Exception{
   return Integer.parseInt(run("/system/bin/cmd","activity","get-current-user").trim());
  }
- int[] profiles(int owner){
+ public int[] profiles(int owner){
   try{return Instances.profiles(owner,run("/system/bin/cmd","user","list","-v"));}
   catch(Exception unavailable){return new int[]{owner};}
  }
@@ -59,57 +55,108 @@ public class Bridge extends Binder {
     "-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-p",Instances.GAME));
  }
  String inventory()throws Exception{
-  int owner=current();StringBuilder result=new StringBuilder().append(owner).append(component(owner)==null?",0":",1");
-  for(int user:profiles(owner))if(user!=owner){
+  int owner=current();boolean installed=component(owner)!=null;
+  StringBuilder result=new StringBuilder().append(owner).append(installed?",1":",0");
+  if(installed)for(int user:profiles(owner))if(user!=owner){
    try{if(component(user)!=null)result.append(",").append(user);}catch(Exception unavailable){}
   }
+  if(current()!=owner)throw new IOException("主用户已切换，请重新检测");
   return result.toString();
  }
- boolean gameVisible(int user)throws Exception{
+ String gameState(int user)throws Exception{
   String list=run("/system/bin/cmd","package","list","packages","-U","--user",String.valueOf(user),Instances.GAME);
   Matcher m=Pattern.compile("(?m)^package:"+Pattern.quote(Instances.GAME)+"\\s+uid:(\\d+)\\s*$").matcher(list);
-  if(!m.find())return false;
-  String state=run("/system/bin/cmd","activity","get-uid-state",m.group(1)).trim();
+  if(!m.find())return "";
+  return run("/system/bin/cmd","activity","get-uid-state",m.group(1)).trim();
+ }
+ boolean gameVisible(int user)throws Exception{
+  String state=gameState(user);
   return state.equals("2")||state.startsWith("2 (TOP)");
  }
  String launch(int i,boolean game,int user)throws Exception{
   int owner=current();
-  String activity="dev.y700.duallab/.Pad";
-  if(game){
-   boolean allowed=false;
-   for(int id:profiles(owner))if(id==user&&(i==0)==(user==owner))allowed=true;
-   if(!allowed)throw new IOException("实例已变更，请重新检测");
-   activity=component(user);
-   if(activity==null)throw new IOException("未检测到唯一游戏入口");
-  }else user=owner;
-  String d=""+screens[i].getDisplay().getDisplayId();
+  boolean allowed=false;
+  for(int id:profiles(owner))if(id==user&&(i==0)==(user==owner))allowed=true;
+  if(!game||!allowed||i!=0&&component(owner)==null)throw new IOException("实例已变更，请重新检测");
+  String activity=component(user);
+  if(activity==null)throw new IOException("未检测到唯一游戏入口");
+  String d=""+targetScreen(i);
   run("/system/bin/cmd","activity","start-activity","--user",String.valueOf(user),"--display",d,"-f","0x18000000",
     "-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",activity);
-  launched[i]=game?user:-1;
-  return "已发送启动请求";
+  launched[i]=user;
+  return LAUNCHED;
  }
- void release(int i){if(screens[i]!=null){screens[i].release();screens[i]=null;}}
+ public int targetScreen(int i)throws IOException{
+  Display d=screens[i]==null?null:screens[i].getDisplay();
+  if(d==null||!d.isValid()||d.getDisplayId()<=Display.DEFAULT_DISPLAY)throw new IOException("虚拟屏已关闭");
+  return d.getDisplayId();
+ }
+ void release(int i){
+  if(i<2)panel.release();
+  launched[i]=-1;
+  if(screens[i]!=null){screens[i].release();screens[i]=null;}
+ }
  protected synchronized boolean onTransact(int op,Parcel in,Parcel out,int flags)throws RemoteException{
   if(op==16777115){for(int i=0;i<screens.length;i++)release(i);System.exit(0);}
-  if(op<1||op>7)return super.onTransact(op,in,out,flags);
+  if(op<1||op>PanelLease.RESET&&op!=DailyFinish.STOP_OWNER)return super.onTransact(op,in,out,flags);
   long ident=Binder.clearCallingIdentity();
   try{
    int i=in.readInt();
    if(i<0||i>=screens.length)throw new IllegalArgumentException("无效实例");
    String result="";
-   if(op==7)result=screens[i]!=null&&launched[i]>=0&&gameVisible(launched[i])?"1":"0";
+   if(op==DailyFinish.STOP_OWNER){
+    result=i==0&&in.dataAvail()==8?String.valueOf(DailyGameStop.stopOwner(this,launched,
+      in.readInt(),in.readInt(),Bridge::run)):"0";
+   }else if(op>=PanelLease.BEGIN){
+    if((i!=0&&(op!=PanelLease.PROBE||i!=1))||in.dataAvail()!=16)throw new IOException("无效关屏请求");
+    int nonce=in.readInt(),first=in.readInt(),second=in.readInt(),issued=in.readInt();
+    if(op!=PanelLease.END&&op!=PanelLease.RESET&&(first!=targetScreen(0)||second!=targetScreen(1)||first==second))
+     throw new IOException("两个画面已变化");
+    panel.change(op,nonce,issued);
+    if(op==PanelLease.PROBE){
+     if(launched[0]>=0||launched[1]>=0)throw new IOException("自检仅允许测试屏");
+     run("/system/bin/input","-d",""+targetScreen(i),"tap","640","360");
+    }
+   }else if(op==8){
+    // Only the daily pair. The caller releases successful displays separately via op 4.
+    result=i==0&&in.dataAvail()==16?String.valueOf(DailyGameStop.stop(this,launched,
+     in.readInt(),in.readInt(),in.readInt(),in.readInt(),Bridge::run)):"0";
+   }else if(op==7){
+    if(in.dataAvail()==0)result=screens[i]!=null&&launched[i]>=0&&gameVisible(launched[i])?"1":"0";
+    else if(in.dataAvail()==8&&in.readInt()==targetScreen(i)&&launched[i]>=0&&in.readInt()==launched[i])
+     result="20 (NONEXISTENT)".equals(gameState(launched[i]))?"absent":"unknown";
+    else throw new IOException("启动实例已变化");
+   }
    else if(op==6)result=inventory();
    else if(op==1){
     if(screens[i]!=null)throw new IllegalStateException("实例正在运行");
     Surface s=Surface.CREATOR.createFromParcel(in);
     try{result=""+create(i,s);}finally{s.release();}
    }else if(op==2)result=launch(i,in.readInt()==1,in.readInt());
-   else if(op==3){
-    int d=screens[i].getDisplay().getDisplayId();
-    run("/system/bin/input","-d",""+d,"tap",""+in.readInt(),""+in.readInt());
-   }else if(op==5){
-    int d=screens[i].getDisplay().getDisplayId();
-    run("/system/bin/input","-d",""+d,"swipe",""+in.readInt(),""+in.readInt(),""+in.readInt(),""+in.readInt(),""+in.readInt());
+   else if(op==3||op==5){
+    int d=targetScreen(i);
+    int x=in.readInt(),y=in.readInt();
+    int endX=x,endY=y,duration=0;
+    if(op==5){endX=in.readInt();endY=in.readInt();duration=in.readInt();}
+    // Manual preview carries no frame. Automation always names its display and
+    // frame expiry. Login, invitation and challenge also carry a hard deadline.
+    int bytes=in.dataAvail();
+    if(bytes!=0){
+     if((bytes!=16&&(bytes!=24||op!=3))||in.readInt()!=d||launched[i]<0||
+        x<0||x>=1280||y<0||y>=720||endX<0||endX>=1280||endY<0||endY>=720)
+      throw new IOException("目标画面已变化");
+     long until=bytes==24?BattleLimit.absolute(in.readInt(),in.readInt()):Long.MAX_VALUE;
+     int issued=in.readInt();
+     long expiry=BattleLimit.absolute(in.readInt(),in.readInt());
+     long now=SystemClock.elapsedRealtime();
+     if(!BattleLimit.allows(now,until))result="expired";
+     else if(!PanelPolicy.fresh(issued,now)||now>=expiry)result="stale";
+    }
+    if(result.isEmpty()){
+     if(op==3)run("/system/bin/input","-d",""+d,"tap",""+x,""+y);
+     else run("/system/bin/input","-d",""+d,"swipe",""+x,""+y,""+endX,""+endY,""+duration);
+     if(bytes!=0)result="sent";
+    }
    }else release(i);
    out.writeNoException();out.writeString(result);
   }catch(Throwable e){android.util.Log.e("DualLab","bridge",e);out.writeException(new IllegalStateException(e.toString()));}

@@ -29,11 +29,18 @@ stage="$(mktemp -d "$PWD/out/apk.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 python3 scripts/prepare.py --offline --stage "$stage"
 python3 scripts/assets.py --stage "$stage/assets"
+if [[ -f "$stage/assets/templates.txt" ]]; then
+    cp tools/names.onnx "$stage/assets/names.onnx"
+else
+    # A source-only preview has no vision resources and never invokes OCR.
+    rm -f "$stage/lib/arm64-v8a/libonnxruntime.so" "$stage/lib/arm64-v8a/libonnxruntime4j_jni.so"
+fi
 mkdir -p "$stage/classes"
 javac --release 8 -encoding UTF-8 -classpath "$sdk:$stage/jars/*" -d "$stage/classes" src/*.java
 jar cf "$stage/app.jar" -C "$stage/classes" .
 "$bin/d8" --min-api 32 --lib "$sdk" --output "$stage" "$stage/app.jar" "$stage"/jars/*.jar
-"$bin/aapt2" link -A "$stage/assets" -I "$sdk" --manifest AndroidManifest.xml -o "$stage/raw.apk"
+"$bin/aapt2" compile res/drawable-nodpi/courtyard_bunny.png res/mipmap-anydpi/ic_launcher.xml -o "$stage/icons.zip"
+"$bin/aapt2" link -A "$stage/assets" -I "$sdk" --manifest AndroidManifest.xml -o "$stage/raw.apk" "$stage/icons.zip"
 (cd "$stage" && zip -q raw.apk classes.dex lib/arm64-v8a/*.so)
 "$bin/zipalign" -P 16 -f 4 "$stage/raw.apk" "$stage/aligned.apk"
 

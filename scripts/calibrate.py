@@ -48,17 +48,62 @@ CONTROLS = (
     ("team", "ROOM_DIALOG", 1005, 604, 129, 45, 12, 12, .86),
     ("gear", "GEAR_PROMPT", 465, 300, 156, 31, 94, 34, .86),
     ("geared", "GEAR_SUCCESS", 553, 224, 177, 35, 20, 65, .79),
+    ("equipped", "GEAR_CURRENT", 468, 174, 345, 30, 15, 78, .80),
+    ("equipped", "SPIRIT_SUCCESS", 518, 225, 245, 29, 15, 78, .80),
+    ("worn", "SOUL_CURRENT", 503, 225, 275, 30, 15, 78, .80),
+    ("room", "ROOM_PRIVATE", 429, 643, 192, 29, 55, 4, .95),
+    ("defaultGroup", "PRESET_TOP", 443, 172, 46, 24, 2, 2, .91),
+    ("defaultGroup", "PRESET_NUM1", 574, 170, 9, 13, 2, 2, .87),
+    ("defaultGroup", "PRESET_NUM2", 574, 266, 9, 13, 2, 2, .87),
+    ("defaultGroup", "PRESET_NUM3", 574, 362, 9, 13, 2, 2, .87),
+    ("prebattle", "BATTLE_NUM1", 232, 248, 11, 17, 2, 2, .87),
+    ("prebattle", "BATTLE_NUM2", 232, 368, 11, 17, 2, 2, .87),
+    ("prebattle", "BATTLE_NUM3", 232, 488, 11, 17, 2, 2, .87),
+    ("map", "YARD_TREE", 96, 17, 40, 40, 2, 2, .94),
+    ("leave", "ROOM_LEAVE", 511, 300, 260, 31, 2, 2, .96),
+    ("yardMenu", "HANA_ENTRY", 761, 660, 66, 22, 28, 4, .86),
+    ("hanaToday", "HANA_TITLE", 99, 24, 98, 34, 3, 3, .88),
+    ("hanaToday", "HANA_TASK", 1197, 326, 39, 73, 3, 3, .88),
+    ("hanaToday", "HANA_TODAY", 509, 174, 66, 35, 3, 3, .88),
+    ("hanaToday", "HANA_CLAIM", 911, 606, 54, 55, 8, 5, .88),
+    ("hanaAfter", "HANA_FIRST_GO", 1008, 255, 56, 29, 3, 3, .88),
+    ("yardMenu", "YARD_BONUS", 365, 35, 25, 41, 24, 5, .86),
+    ("soulBonus", "SOUL_TALISMAN", 377, 131, 45, 45, 3, 530, .88),
+    ("soulBonus", "SOUL_BONUS_LABEL", 428, 140, 325, 27, 2, 2, .92),
+    ("yardComplete", "YARD_DONE_STAMP", 987, 139, 107, 71, 6, 390, .86),
+    ("sixStar", "SIX_PROMPT", 433, 127, 410, 45, 2, 2, .93),
+    ("sixStar", "SIX_LEFT", 214, 572, 64, 32, 2, 2, .90),
+    ("sixStar", "SIX_CENTER", 608, 572, 64, 32, 2, 2, .90),
+    ("sixStar", "SIX_RIGHT", 1001, 572, 64, 32, 2, 2, .90),
+    ("autoReady", "AUTO_READY_PROMPT", 545, 306, 215, 30, 3, 3, .94),
+    ("autoReady", "AUTO_READY_SKIP", 611, 353, 102, 27, 3, 3, .94),
+    ("maxLevel", "MAX_PROMPT", 450, 283, 378, 68, 2, 2, .96),
+    ("maxLevel", "MAX_CANCEL", 498, 405, 76, 36, 2, 2, .92),
+    ("maxLevel", "MAX_CONFIRM", 703, 405, 76, 36, 2, 2, .92),
+    ("cardOpen", "CARD_OPEN_TITLE", 505, 32, 270, 58, 3, 3, .91),
+    ("cardResult", "CARD_RESULT_TITLE", 505, 32, 270, 58, 3, 3, .91),
+    ("hanaRewards", "HANA_REWARDS", 1194, 193, 39, 73, 3, 3, .90),
+    ("hanaRewards", "HANA_TASK_DARK", 1197, 326, 39, 73, 3, 3, .90),
+    ("inviteSoul", "INVITE_SOUL11", 231, 256, 109, 29, 2, 2, .85),
 )
 FIELDS = ("x", "y", "w", "h", "dx", "dy", "threshold")
 HEADER = struct.Struct(">6id")
 
 
+# Optional as a pair. With older packs the daily finish skips daily mail.
+MAIL_TEMPLATES = {"DAILY_PACKET": (30, 32), "MAIL_PROMPT": (378, 68)}
+
+
 def required_keys():
     """Infer PNG keys from this checkout's recognition code, including numbered floors."""
     keys = set()
-    for filename in ("Vision.java", "Tasks.java", "Preparation.java"):
+    for filename in ("Vision.java", "Tasks.java", "Preparation.java", "Pairing.java"):
         code = (ROOT / "src" / filename).read_text("utf-8")
         for key in re.findall(r'"([A-Z][A-Z0-9_]{2,})"', code):
+            if key == "PRESET_NUM":  # Dynamic prefix for numbered controls in controls.dat.
+                continue
+            if key in MAIL_TEMPLATES or key.startswith("SC_"):
+                continue  # Optional controls.
             if key.endswith("_"):
                 keys.update(key + str(i) for i in range(10, 14))
             else:
@@ -83,10 +128,10 @@ def check(key, values, expected):
         raise ValueError(f"{key} 阈值必须介于 0.75 与 1 之间")
 
 
-def validate_controls(data: bytes) -> None:
+def validate_controls(data: bytes, controls=CONTROLS) -> None:
     """Validate the Java DataInputStream records without needing Pillow."""
     stream = BytesIO(data)
-    for _, key, _, _, w, h, *_ in CONTROLS:
+    for _, key, _, _, w, h, *_ in controls:
         name = key.encode("ascii")
         # ASCII keys have the same byte representation in Java modified UTF-8.
         if stream.read(2 + len(name)) != struct.pack(">H", len(name)) + name:
@@ -98,8 +143,12 @@ def validate_controls(data: bytes) -> None:
         pixels = stream.read(w*h)
         if len(pixels) != w*h or min(pixels) == max(pixels):
             raise ValueError(f"{key} 像素缺失或为纯色，无法匹配")
-    if stream.read(1):
-        raise ValueError("controls.dat 尾部有多余数据")
+    extra = stream.read()
+    if extra:
+        if controls is not CONTROLS:
+            raise ValueError("控件数据尾部有多余数据")
+        from scrolls import SCROLLS
+        validate_controls(extra, SCROLLS)
 
 
 def layout(overrides):
@@ -179,7 +228,7 @@ def templates(plan_file):
     return files
 
 
-def generate(folder, crops, specs):
+def generate(folder, crops, specs, controls=CONTROLS):
     result = BytesIO()
     frame_name = None
     for key, spec in specs.items():
@@ -197,7 +246,7 @@ def generate(folder, crops, specs):
         result.write(bytes((30*r + 59*g + 11*b) // 100
                            for r, g, b in zip(rgb[::3], rgb[1::3], rgb[2::3])))
     data = result.getvalue()
-    validate_controls(data)
+    validate_controls(data, controls)
     return data
 
 
