@@ -1,0 +1,22 @@
+Courtyard Companion — recognition resources
+
+69 PNG templates and their matching regions and thresholds originate from
+nearaura/OnmyojiAutoScript, distributed under GNU GPL version 3.
+https://github.com/nearaura/OnmyojiAutoScript/tree/a9732b93bc643705496fec3d7fbc354e5c6f8bc4
+The original file paths appear in column 4 of templates.txt.
+See OAS-LICENSE.txt for the upstream license text.
+
+Changes by Courtyard Companion contributors, 2026-12-18:
+- Selected and renamed the upstream templates by recognition key and collected
+  their regions and thresholds in templates.txt.
+- Removed EXIF or software metadata from YARD_CLOSE and INVITE_ENSURE without
+  changing image samples.
+- Added DAILY_PACKET and MAIL_PROMPT from game UI captures. These two rows
+  have no upstream path. Their PNG metadata has also been sanitized.
+- Calibrated controls.dat and entry.dat locally. They contain fixed grayscale
+  samples of game controls and the Android instance chooser, not full frames.
+
+Game artwork and system interface elements belong to their respective owners.
+The project license does not grant additional rights to third-party artwork.
+See the repository's third_party directory and the APK's assets/licenses
+directory for the notices applicable to bundled libraries and the OCR model.

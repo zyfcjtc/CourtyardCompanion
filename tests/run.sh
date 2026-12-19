@@ -5,8 +5,8 @@ if [ -d tools/amazon-corretto-17.jdk/Contents/Home/bin ]; then
   export PATH="$PWD/tools/amazon-corretto-17.jdk/Contents/Home/bin:$PATH"
 fi
 mkdir -p out/tests
-javac --release 8 -encoding UTF-8 -d out/tests src/{BridgeCommand,Battle,BattleLimit,RunSteps,Renewal,YardDaily,YardRecovery,DailyFinish,DailyGameStop,EntryPatch,EntryAnchors,EntryWindow,RunPlan,RunReport,ResultRows,RoomProof,Instances,LearnedButton,TouchTargets,PreviewGesture,PanelPolicy,RunJournal}.java tests/LoginProfile.java tests/*Test.java
-for suite in BridgeCommand Battle BattleLimit RunSteps Renewal YardDaily YardRecovery DailyFinish DailyGameStop EntryPatch EntryAnchors EntryWindow LoginProfile RunPlan RunReport RoomProof Instances LearnedButton TouchTargets PreviewGesture PanelPolicy RunJournal; do
+javac --release 8 -encoding UTF-8 -d out/tests src/{BridgeCommand,Battle,BattleLimit,RunSteps,Renewal,YardDaily,YardRecovery,DailyFinish,DailyGameStop,EntryPatch,EntryAnchors,EntryWindow,RunPlan,RunReport,ResultRows,RoomProof,Instances,LearnedButton,TouchTargets,PreviewGesture,PanelPolicy,RunJournal,UpdateDownload,UpdateRelease,UpdateIdentity}.java tests/LoginProfile.java tests/*Test.java
+for suite in BridgeCommand Battle BattleLimit RunSteps Renewal YardDaily YardRecovery DailyFinish DailyGameStop EntryPatch EntryAnchors EntryWindow LoginProfile RunPlan RunReport RoomProof Instances LearnedButton TouchTargets PreviewGesture PanelPolicy RunJournal UpdateDownload UpdateRelease UpdateIdentity; do
   java -cp out/tests dev.y700.duallab.${suite}Test
 done
 # Isolate minimal display/consumer stubs from the app and other suites.
@@ -20,6 +20,7 @@ java -cp out/history-tests dev.y700.duallab.RunHistoryRegression
 mkdir -p out/plans-tests
 javac --release 8 -encoding UTF-8 -d out/plans-tests src/{Battle,RunPlan,PlanStore}.java tests/{SharedPreferences,PlanStoreRegression}.java
 java -cp out/plans-tests dev.y700.duallab.PlanStoreRegression
+python3 -B tests/test_assets.py
 python3 -B tests/test_measure_device.py
 python3 tests/check_direct_start.py
 python3 tests/check_time_limit.py

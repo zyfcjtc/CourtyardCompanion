@@ -1,4 +1,4 @@
-"""Export only source files selected here. No tools, signing keys or saved sessions."""
+"""Export reviewed source and optional pinned runtime assets. Never copy the working tree."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -11,8 +11,18 @@ ROOT = assets.ROOT
 ICON = "res/drawable-nodpi/courtyard_bunny.png"
 ICON_SHA256 = "b4d5c363f3b01680861229f2f912ec18f1ff035d7e3661290285daddc817a512"
 FILES = (
+    "src/AppUpdates.java",
+    "src/UpdateDownload.java",
+    "src/UpdateIdentity.java",
+    "src/UpdateInstaller.java",
+    "src/UpdateJson.java",
+    "src/UpdateProvider.java",
+    "src/UpdateRelease.java",
+    "tests/UpdateDownloadTest.java",
+    "tests/UpdateIdentityTest.java",
+    "tests/UpdateReleaseTest.java",
     "src/BridgeCommand.java", "src/PrepDialogs.java", "src/DailyLane.java", "scripts/measure_device.py",
-    "tests/test_measure_device.py", "tests/InputBench.java", "tests/BridgeCommandTest.java",
+    "tests/test_assets.py", "tests/test_measure_device.py", "tests/InputBench.java", "tests/BridgeCommandTest.java",
     "res/mipmap-anydpi/ic_launcher.xml",
     "src/RunReport.java", "src/ResultRows.java", "src/ResultPage.java", "tests/RunReportTest.java",
     "src/BattleLimit.java", "src/RunSteps.java", "src/RunCard.java", "tests/EnduranceReplay.java", "tests/IdentityReplay.java",
@@ -41,8 +51,8 @@ FILES = (
     "src/EntryAnchors.java",
     "src/PreviewPanel.java", "src/PreviewSky.java", "src/PreviewGesture.java", "tests/PreviewGestureTest.java",
     "src/AutoEntry.java", "src/Hub.java", "src/HubArt.java",
-    ".gitignore", "LICENSE", "NOTICE", "README.md", "BUILDING.md", "CALIBRATION.md", "AndroidManifest.xml", "build.sh",
-    "docs/single-player-plan.md",
+    ".gitignore", ".gitattributes", "LICENSE", "NOTICE", "README.md", "BUILDING.md", "CALIBRATION.md", "AndroidManifest.xml", "build.sh",
+    "docs/single-player-plan.md", *assets.THIRD_PARTY,
     "scripts/assets.py", "scripts/export_source.py", "scripts/prepare.py",
     "scripts/calibrate.py", "tests/replay.py", "tests/bench_threads.py", "tests/run.sh",
     "src/Battle.java", "src/Bridge.java", "src/Dashboard.java", "src/EntryLogin.java",
@@ -70,7 +80,7 @@ def read_source(path):
     return data
 
 
-def export(with_assets):
+def export(with_assets=True):
     files = {name: read_source(ROOT / name) for name in FILES}
     # Only the approved launcher portrait may bypass the text-only source check.
     icon = ROOT / ICON
@@ -80,13 +90,14 @@ def export(with_assets):
     if sha256(portrait).hexdigest() != ICON_SHA256:
         raise SystemExit("桌面图标已变更，请复核后更新图标校验值")
     files[ICON] = portrait
-    name = "DualLab-source.zip"
+    name = "CourtyardCompanion-source.zip" if with_assets else "CourtyardCompanion-base-source.zip"
     if with_assets:
-        name = "DualLab-local-source.zip"
-        # Only include the locked local files; ignore DUAL_ASSETS and any extras.
-        snapshot = assets.private_assets()
+        # Custom paths, extra screenshots and calibration inputs are never exported.
+        snapshot = assets.bundled_assets()
         files["scripts/assets.sha256"] = read_source(assets.LOCK)
         for label, data in snapshot.items():
+            if label.endswith(".txt") and data != read_source(assets.ASSETS / label):
+                raise SystemExit(f"导出过程中素材内容发生变化 {label}")
             files["assets/" + label] = data
     dist = ROOT / "dist"
     if dist.is_symlink():
@@ -102,11 +113,11 @@ def export(with_assets):
                 archive.writestr(info, data, compress_type=ZIP_DEFLATED)
         output.replace(dist / name)
     print(f"已导出 {len(files)} 个文件到 dist/{name}")
-    if with_assets:
-        print("包含本地识图素材，仅用于私有备份。分享前请核实相关授权。")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--with-assets", action="store_true", help="额外包含校验过的模板，仅供本地备份")
-    export(parser.parse_args().with_assets)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--with-assets", action="store_true", help="导出含内置识图素材的完整版（默认）")
+    mode.add_argument("--without-assets", action="store_true", help="导出不含识图素材的基础版")
+    export(not parser.parse_args().without_assets)

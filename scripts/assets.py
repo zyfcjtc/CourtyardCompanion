@@ -1,4 +1,4 @@
-"""Stage the optional local asset pack without copying arbitrary device data."""
+"""Stage verified recognition resources. Never glob personal captures or tools."""
 import argparse
 from hashlib import sha256
 import os
@@ -9,6 +9,11 @@ import struct
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets"
 LOCK = Path(__file__).with_suffix(".sha256")
+THIRD_PARTY = (
+    "third_party/README.md", "third_party/Apache-2.0.txt", "third_party/Shizuku-API-MIT.txt",
+    "third_party/ONNX-Runtime-MIT.txt", "third_party/ONNX-Runtime-ThirdPartyNotices.txt",
+    "third_party/OpenCV-ThirdPartyNotices.txt", "third_party/LLVM-Notices.txt",
+)
 
 
 def read_file(folder, name):
@@ -18,22 +23,38 @@ def read_file(folder, name):
     return path.read_bytes()
 
 
-def private_assets():
-    """Verify an existing private backup. The source distribution contains no lock file."""
+def bundled_assets():
+    """Load only the files in the versioned manifest, never the entire folder."""
     if ASSETS.is_symlink() or not LOCK.is_file() or LOCK.is_symlink():
-        raise SystemExit("未找到本地素材校验清单。自备素材请使用 DUAL_ASSETS。")
+        raise SystemExit("内置素材校验清单缺失或目录无效，请检查 scripts/assets.sha256。")
     result = {}
     for line in LOCK.read_text("ascii").splitlines():
         digest, name = line.split()
         if not re.fullmatch(r"[A-Z0-9_-]+\.png|(?:controls|entry)\.dat|[a-zA-Z0-9_-]+\.txt", name) or name in result:
-            raise SystemExit(f"本地清单不合法 {name}")
+            raise SystemExit(f"素材清单不合法 {name}")
         data = read_file(ASSETS, name)
         if sha256(data).hexdigest() != digest:
             raise SystemExit(f"本地素材 {name} 校验失败")
         result[name] = data
-    if not {"templates.txt", "controls.dat"} <= result.keys():
-        raise SystemExit("本地清单不完整")
+    fixed = {"templates.txt", "controls.dat", "entry.dat", "OAS-LICENSE.txt", "NOTICE.txt"}
+    if not fixed <= result.keys():
+        raise SystemExit("完整版缺少模板、控件或来源声明")
+    labels = [line.split()[0] for line in result["templates.txt"].decode("utf-8").splitlines() if line.strip()]
+    expected = fixed | {key + ".png" for key in labels}
+    if len(labels) != len(set(labels)) or expected != set(result):
+        raise SystemExit("模板名重复或和校验清单不一致")
+    from calibrate import required_keys, MAIL_TEMPLATES, validate_controls
+    missing = (required_keys() | set(MAIL_TEMPLATES)) - set(labels)
+    if missing:
+        raise SystemExit("缺少识图模板 " + " ".join(sorted(missing)))
+    validate_controls(result["controls.dat"])
+    check_entry(result["entry.dat"])
     return result
+
+
+def check_entry(entry):
+    if len(entry) != 34054 or entry[:4] != b"EAN\x01":
+        raise SystemExit("入口识别文件不匹配")
 
 
 def custom_assets(folder):
@@ -76,8 +97,7 @@ def custom_assets(folder):
     result = {"controls.dat": controls}
     if (folder / "entry.dat").is_file():
         entry = read_file(folder, "entry.dat")
-        if len(entry) != 34054 or entry[:4] != b"EAN\x01":
-            raise SystemExit("入口识别文件不匹配")
+        check_entry(entry)
         result["entry.dat"] = entry
     rows = []
     for key, (x, y, w, h, score) in records.items():
@@ -100,14 +120,12 @@ def custom_assets(folder):
 
 def collect():
     directory = os.environ.get("DUAL_ASSETS")
-    if directory:
+    if directory and Path(directory).resolve() != ASSETS.resolve():
         return custom_assets(Path(directory))
-    if not (ASSETS / "templates.txt").is_file():
-        print("未配置模板清单及控件数据，将构建基础双屏版。自备素材请参阅 CALIBRATION.md。")
-        return {}
-    if LOCK.exists():
-        return private_assets()
-    return custom_assets(ASSETS)
+    if LOCK.exists() or (ASSETS / "templates.txt").exists():
+        return bundled_assets()
+    print("当前源码未包含识图素材，将构建基础版。")
+    return {}
 
 
 if __name__ == "__main__":
@@ -121,3 +139,10 @@ if __name__ == "__main__":
         args.stage.mkdir()
         for name, data in items.items():
             (args.stage / name).write_bytes(data)
+        for label in THIRD_PARTY:
+            source = ROOT / label
+            if source.resolve() != source or not source.is_file():
+                raise SystemExit(f"第三方许可证缺失或路径不合法 {label}")
+            dest = args.stage / "licenses" / label
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            dest.write_bytes(source.read_bytes())

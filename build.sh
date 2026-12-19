@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
-# Offline, local debug build. Run python3 scripts/prepare.py once before the first build.
+# Offline build. Run python3 scripts/prepare.py once before the first build.
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ $# -gt 1 || ( $# -eq 1 && "${1:-}" != --release ) ]]; then
+    echo "Usage: bash build.sh [--release]" >&2
+    exit 2
+fi
+if [[ $# -eq 1 ]]; then
+    : "${CC_KEYSTORE:?缺少发布签名文件路径}" "${CC_STORE_PASSWORD:?缺少签名口令}" "${CC_CERT_SHA256:?缺少预期证书指纹}"
+    if [[ ! -f "$CC_KEYSTORE" || ! "$CC_CERT_SHA256" =~ ^[a-f0-9]{64}$ || -n "${DUAL_ASSETS:-}" || ! -f scripts/assets.sha256 ]]; then
+        echo '发布时必须提供已有密钥、证书指纹及内置素材清单，不能指定个人素材目录。' >&2
+        exit 1
+    fi
+fi
 if [[ -z "${JAVA_HOME:-}" && -d tools/amazon-corretto-17.jdk/Contents/Home ]]; then
     export JAVA_HOME="$PWD/tools/amazon-corretto-17.jdk/Contents/Home"
 fi
@@ -45,6 +56,17 @@ jar cf "$stage/app.jar" -C "$stage/classes" .
 "$bin/aapt2" link -A "$stage/assets" -I "$sdk" --manifest AndroidManifest.xml -o "$stage/raw.apk" "$stage/icons.zip"
 (cd "$stage" && zip -q raw.apk classes.dex lib/arm64-v8a/*.so)
 "$bin/zipalign" -P 16 -f 4 "$stage/raw.apk" "$stage/aligned.apk"
+
+if [[ $# -eq 1 ]]; then
+    "$bin/apksigner" sign --ks "$CC_KEYSTORE" --ks-pass env:CC_STORE_PASSWORD \
+        --out "$stage/release.apk" "$stage/aligned.apk"
+    signer=$("$bin/apksigner" verify --print-certs "$stage/release.apk" | awk '/certificate SHA-256 digest:/ {print $NF}')
+    [[ "$signer" == "$CC_CERT_SHA256" ]] || { echo '发布证书与预期不符' >&2; exit 1; }
+    mkdir -p dist
+    cp "$stage/release.apk" dist/CourtyardCompanion-full.apk
+    echo '已生成并验证完整版 dist/CourtyardCompanion-full.apk'
+    exit 0
+fi
 
 if [[ ! -f tools/debug.jks ]]; then
     (umask 077; keytool -genkeypair -keystore tools/debug.jks -storepass android -keypass android \

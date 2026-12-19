@@ -22,7 +22,15 @@ bash tests/run.sh
 bash build.sh
 ```
 
-构建脚本从校验过的 AAR 重新提取 Java 和原生库，输出签名并验证过的 `DualLab.apk`。首次构建会生成本地调试密钥 `tools/debug.jks`。已有密钥会继续使用，以便覆盖安装。该密钥使用公开的测试口令，仅用于本地调试。请勿提交密钥或用于正式发布。
+构建脚本从校验过的 AAR 重新提取 Java 和原生库，输出签名并验证过的 `DualLab.apk`。首次构建会生成本地调试密钥 `tools/debug.jks`。已有密钥会继续使用，以便覆盖安装。该密钥使用公开的测试口令，仅用于本地调试。请勿提交密钥。个人编译的安装包通常与 GitHub 下载版签名不同，不能互相覆盖安装。
+
+### 发布完整 APK
+
+在准备好仓库内置素材和现有签名的环境中运行 `bash build.sh --release`。通过环境变量提供 `CC_KEYSTORE`（密钥库文件路径）、`CC_STORE_PASSWORD`（由本机安全注入的口令）和 `CC_CERT_SHA256`（可信旧版的签名证书 SHA-256，64 位小写十六进制）。不要把口令写入仓库或构建日志。此模式拒绝个人素材目录，不自动创建签名密钥，核对证书后才输出 `dist/CourtyardCompanion-full.apk`。
+
+后续版本同时递增清单中的 `versionName`（三段数字）和 `versionCode`，保持包名和签名不变。备份正式签名密钥和口令，避免把它们放进仓库或构建产物。使用与清单一致的 `vX.Y.Z` 标签发布到 `zyfcjtc/CourtyardCompanion`。在正式发布前，核对草稿中的 `CourtyardCompanion-full.apk`、对应源码及其校验值。发布说明使用纯文本，开头写清主要变化。
+
+助手从 [GitHub 最新正式版](https://api.github.com/repos/zyfcjtc/CourtyardCompanion/releases/latest) 读取信息。APK 文件名固定，附件需为 `uploaded` 状态且包含 `sha256:` 开头的 `digest`。改名、迁移仓库或更换签名前，需先考虑已安装版本的更新路径。
 
 未指定 JDK 或 SDK 时，脚本兼容本机旧布局中的 `tools/amazon-corretto-17.jdk/Contents/Home`、`tools/android-35/android.jar` 和 `tools/android-15/`。源码压缩包不附带这些工具。画面回放 `tests/replay.py` 另需本机测试截图和桌面 OpenCV 和 Maven Central 的 `com.microsoft.onnxruntime:onnxruntime:1.22.0` 桌面 JAR。用环境变量 `ORT_DESKTOP` 指定该文件的路径，回放脚本会校验哈希。回放不属于默认测试。
 
@@ -54,7 +62,7 @@ python3 tests/replay.py --scrolls out/v013
 
 ## 使用自备识图素材
 
-默认源码包包含桌面图标，不含游戏截图、识图模板、灰度控件或模板清单。没有提供素材时，构建基础双屏版。若需要识图任务，请根据 [校准说明](CALIBRATION.md) 准备一套自己的素材，在项目根目录执行以下命令。
+默认构建包含随版本维护的 PNG、模板索引、控件和登录样本。无需从设备提取截图。游戏界面变化时可以参照[校准说明](CALIBRATION.md)，用自己的目录临时替换整套模板。
 
 ```sh
 DUAL_ASSETS=out/personal python3 scripts/assets.py
@@ -65,22 +73,22 @@ DUAL_ASSETS=out/personal bash build.sh
 
 脚本检查所需键、位置与尺寸、PNG 文件头和控件格式，跳过无关文件。构建完成后请在设备上验证识别结果。APK 会包含使用的自定义素材，切勿以含账号信息的画面作为模板。
 
-未指定 `DUAL_ASSETS` 时，脚本检查项目内的 `assets/`。有原本机素材校验清单时，逐一核对 SHA-256 再打包。没有校验清单时，按自备素材方式检查。
+未指定 `DUAL_ASSETS` 时，脚本只打包 [scripts/assets.sha256](scripts/assets.sha256) 列出的内置文件，并校验哈希、模板名、控件格式与来源声明。更新裁片时先检查画面与元数据，更新对应哈希和 [来源说明](assets/NOTICE.txt)，随后运行回归测试。模板索引、PNG 和控件应随使用它们的代码一起提交。
 
 ## 导出前检查
 
 ```sh
 python3 scripts/export_source.py
-python3 -m zipfile -l dist/DualLab-source.zip
+python3 -m zipfile -l dist/CourtyardCompanion-source.zip
 ```
 
-默认导出包含清单内的源码、测试、构建脚本、说明文档、桌面图标以及 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。构建脚本也会将这两份文件打包到 APK 的 `assets/licenses/CourtyardCompanion/` 目录。
+默认导出包含清单内的源码、测试、构建脚本、说明文档、桌面图标、内置识图素材、[第三方声明](third_party/README.md)以及 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。构建脚本也会将这两份文件打包到 APK 的 `assets/licenses/CourtyardCompanion/` 目录。
 
 发布 APK 时，请在同一下载页提供与该版本匹配的完整对应源码和构建脚本，并核对第三方依赖、模型与素材的分发条件。
 
 新增源码文件后，请同步更新 `.gitignore` 和 `scripts/export_source.py` 中的 `FILES`。桌面图标 PNG 由路径和 SHA-256 单独校验。替换图标后请核对图片并更新 `ICON_SHA256`。脚本可拦截部分本机路径、设备序列号及密钥格式。请复核 ZIP 内容、代码示例、署名、依赖和分发授权，再决定是否上传。脚本不包含 Git 历史，也不会连接 GitHub。不要上传整个工作目录。
 
-原本机用户可运行 `python3 scripts/export_source.py --with-assets`，生成私有迁移包 `dist/DualLab-local-source.zip`，仅额外收录通过本机校验的素材与校验清单。将自己的完整备份解压到单独目录，按上文重新准备依赖即可构建。这份备份只供本机使用。两种导出命令都会忽略 `DUAL_ASSETS`，排除账号配置、整屏截图、私钥、SDK、APK 和个人笔记。
+默认的 `dist/CourtyardCompanion-source.zip` 可构建完整版。运行 `python3 scripts/export_source.py --without-assets` 可额外生成 `dist/CourtyardCompanion-base-source.zip`，仅用于构建不含识图数据的基础版。源码导出不读取 `DUAL_ASSETS` 指向的个人目录，也不包含整屏截图、私钥、SDK、APK 或个人笔记。
 
 ### 检查双号日常实测日志
 

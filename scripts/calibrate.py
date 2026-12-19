@@ -97,7 +97,7 @@ MAIL_TEMPLATES = {"DAILY_PACKET": (30, 32), "MAIL_PROMPT": (378, 68)}
 def required_keys():
     """Infer PNG keys from this checkout's recognition code, including numbered floors."""
     keys = set()
-    for filename in ("Vision.java", "Tasks.java", "Preparation.java", "Pairing.java"):
+    for filename in ("Vision.java", "Tasks.java", "Battle.java", "Preparation.java", "Pairing.java"):
         code = (ROOT / "src" / filename).read_text("utf-8")
         for key in re.findall(r'"([A-Z][A-Z0-9_]{2,})"', code):
             if key == "PRESET_NUM":  # Dynamic prefix for numbered controls in controls.dat.

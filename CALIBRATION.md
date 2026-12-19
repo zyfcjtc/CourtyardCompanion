@@ -1,6 +1,6 @@
 # 本地校准识图素材
 
-基础双屏版可直接按[构建说明](BUILDING.md)编译，支持学习标题页的「进入游戏」按钮。公开源码不附游戏图片、识别数据或第三方模板清单。请只使用自己有权使用的画面。
+默认[构建](BUILDING.md)已包含仓库里的识图素材。仅在游戏改版、设备差异或需要自定义时才需要校准。请只使用自己有权使用的画面，把整屏截图保存在 `out/` 下。
 
 - **基础识图素材**　第一、二步生成 `controls.dat`、彩色 PNG 和 `templates.txt`，用于识别庭院、日常任务和副本控件。
 - **运行方案**　「自动登录」「本体日常」「双号日常」「刷绘卷」和所有已保存方案还需要第三步的 `entry.dat`。0.13.0 的方案统一先进入庭院，即使已在庭院也要加载入口素材。
@@ -184,7 +184,7 @@ DUAL_ASSETS=out/personal python3 scripts/assets.py
 DUAL_ASSETS=out/personal bash build.sh
 ```
 
-前两步的 Python 工具默认不覆盖已有文件，不写入项目的 `assets/`。重新校准时可在前两步都加上 `--out-dir out/personal-v2`，并同步修改第三步的输出路径和第四步的 `DUAL_ASSETS`。生成的 `DualLab.apk` 包含校准结果。请勿公开包含未获分发授权的素材或账号信息的安装包。公开分享源码时用 `python3 scripts/export_source.py` 生成不带素材的 `dist/DualLab-source.zip`，发布前请检查压缩包内容。
+前两步的 Python 工具默认不覆盖已有文件，不写入项目的 `assets/`。重新校准时可在前两步都加上 `--out-dir out/personal-v2`，并同步修改第三步的输出路径和第四步的 `DUAL_ASSETS`。生成的 `DualLab.apk` 包含校准结果。请勿公开包含未获分发授权的素材或账号信息的安装包。公开分享源码时用 `python3 scripts/export_source.py` 生成含已核对模板的 `dist/CourtyardCompanion-source.zip`，发布前请检查压缩包内容。
 
 校验能发现尺寸、文件和格式问题，无法保证实机识别准确。部分界面还有固定的搜索区域和颜色判断。首次验证自动登录时，建议从「首页 → 游戏预览」进入「实例与登录」，单独使用「自动进入庭院」，在预览中核对角色后再运行方案。另可[检查双号后台登录日志](BUILDING.md#检查双号后台登录日志)。
 

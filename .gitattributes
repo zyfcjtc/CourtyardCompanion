@@ -1,0 +1,3 @@
+# Byte-for-byte verified resources must survive autocrlf checkouts.
+/assets/* -text
+/scripts/assets.sha256 text eol=lf

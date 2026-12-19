@@ -19,6 +19,7 @@ public class Main extends Activity implements ServiceConnection {
  volatile IBinder bridge;
  volatile boolean visible,active,closing,disposed,retiring;
  Hub hub;
+ AppUpdates updates;
  PanelRun panelRun;
  private PowerManager power;
  private KeyguardManager keys;
@@ -434,6 +435,7 @@ public class Main extends Activity implements ServiceConnection {
   panelRun=new PanelRun(this);
   previewPanel=new PreviewPanel(this);
   hub=new Hub(this,previewPanel);
+  updates=new AppUpdates(this,hub.version());
   setContentView(hub.base);
   Keep.attach(this);
   hub.show(Hub.HOME);
@@ -469,6 +471,7 @@ public class Main extends Activity implements ServiceConnection {
   if(panelRun!=null&&panelRun.key(e))return true;
   return super.dispatchKeyEvent(e);
  }
+ @Override protected void onResume(){super.onResume();updates.resumed();}
  @Override protected void onPause(){panelRun.paused();super.onPause();}
  @Override protected void onStop(){
   dismissEnd();visible=false;ui.removeCallbacks(meter);auto.onHidden();if(login.busy())login.cancel();
@@ -480,7 +483,8 @@ public class Main extends Activity implements ServiceConnection {
  @Override public void onWindowFocusChanged(boolean focused){
   super.onWindowFocusChanged(focused);
   if(hub==null||disposed)return;
-  if(focused)hub.refresh();else if(panelRun.off())panelRun.restore();
+  if(focused){hub.refresh();if(updates!=null)updates.schedule();}
+  else if(panelRun.off())panelRun.restore();
   if(active)Keep.update(this);
  }
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
@@ -505,7 +509,7 @@ public class Main extends Activity implements ServiceConnection {
   else if(hub.tab!=Hub.HOME)hub.show(Hub.HOME);else moveTaskToBack(true);
  }
  @Override protected void onDestroy(){
-  disposed=true;panelRun.destroy();unregisterReceiver(off);Keep.detach(this);hub.dispose();ui.removeCallbacks(meter);
+  disposed=true;updates.destroy();panelRun.destroy();unregisterReceiver(off);Keep.detach(this);hub.dispose();ui.removeCallbacks(meter);
   Shizuku.removeBinderReceivedListener(ready);Shizuku.removeRequestPermissionResultListener(perm);
   stopBoth();
   // stopBoth queues the display releases before the last capture callback.

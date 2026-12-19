@@ -50,7 +50,7 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
  // Reattach the draft only for the exact same stored plan and participants.
  private PlanManager.Options draft;
  // The manifest is the single source of the version shown in settings.
- private String version(){
+ String version(){
   try{return a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName;}
   catch(Exception missing){return "";}
  }
@@ -213,6 +213,7 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
   a.updateMeter();
   if(which==PREVIEW)return;
   scroll.scrollTo(0,0);refresh();
+  if((which==HOME||which==OPTIONS)&&a.updates!=null)a.updates.schedule();
  }
  void refresh(){
   if(a.disposed)return;
@@ -596,6 +597,7 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
    if(a.active){Toast.makeText(a,"请先结束所有画面再检测",Toast.LENGTH_SHORT).show();return;}
    a.dashboard.refresh(false);
   });
+  item("检查更新","每天自动检查一次  ·  从 GitHub 获取新版",null,a.updates::check);
   content.addView(text("后台登录沿用游戏当前区服和默认角色。按电源键锁屏、系统休眠或结束助手会中止自动操作。"+(ui.hasPair()?"关屏运行不会锁定设备。":""),14,MUTED));
  }
 }
