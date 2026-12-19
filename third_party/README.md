@@ -1,9 +1,12 @@
 # 第三方组件与许可
 
-庭院小助手的项目许可适用于自有代码。下列组件、模型和素材保留各自的版权和许可。构建时下载的依赖版本及 SHA-256 校验值见 [scripts/prepare.py](https://github.com/zyfcjtc/CourtyardCompanion/blob/main/scripts/prepare.py)。
+庭院小助手的项目许可适用于自有代码。下列组件、模型和素材保留各自的版权和许可。界面和构建工具版本见 [build.gradle](https://github.com/zyfcjtc/CourtyardCompanion/blob/main/build.gradle)。识图与 Shizuku 依赖的版本及 SHA-256 校验值见 [scripts/prepare.py](https://github.com/zyfcjtc/CourtyardCompanion/blob/main/scripts/prepare.py)。
 
 | 组件 | 用途 | 许可及上游来源 |
 | --- | --- | --- |
+| Kotlin | 语言与标准库 | [Apache-2.0](Apache-2.0.txt) · [Kotlin](https://github.com/JetBrains/kotlin) |
+| AndroidX Activity、Jetpack Compose 与 Material 3 | 界面、导航与生命周期 | [Apache-2.0](Apache-2.0.txt) · [AndroidX](https://github.com/androidx/androidx) |
+| Gradle Wrapper 8.11.1 | 构建工具启动器，随源码分发 | [Apache-2.0](Apache-2.0.txt) · [Gradle](https://github.com/gradle/gradle/tree/v8.11.1) |
 | Shizuku API 13.1.5 | `api`、`aidl`、`provider`、`shared` | [MIT](Shizuku-API-MIT.txt) · [上游许可](https://github.com/RikkaApps/Shizuku-API/blob/master/LICENSE) |
 | OpenCV 4.10.0 | 图像处理与模板匹配 | [Apache-2.0](Apache-2.0.txt) · [第三方声明](OpenCV-ThirdPartyNotices.txt) · [上游许可](https://github.com/opencv/opencv/blob/4.10.0/LICENSE) |
 | LLVM 运行库 | OpenCV Android 包中的 `libc++_shared.so`，Android NDK r25c | [Apache-2.0 WITH LLVM-exception 和上游声明](LLVM-Notices.txt) |

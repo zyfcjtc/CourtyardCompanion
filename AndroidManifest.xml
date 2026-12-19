@@ -1,5 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.y700.duallab" android:versionCode="2" android:versionName="0.1.1">
-<uses-sdk android:minSdkVersion="32" android:targetSdkVersion="35"/>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -9,15 +8,15 @@
 <queries>
  <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="content" android:mimeType="application/vnd.android.package-archive"/></intent>
 </queries>
-<application android:usesCleartextTraffic="false" android:label="庭院小助手" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+<application android:usesCleartextTraffic="false" android:label="${appLabel}" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
  android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
-<provider android:name=".UpdateProvider" android:authorities="dev.y700.duallab.updates" android:exported="false" android:grantUriPermissions="true"/>
+<provider android:name=".UpdateProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"/>
 <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true"/>
-<provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="dev.y700.duallab.shizuku" android:enabled="true" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+<provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:enabled="${serviceEnabled}" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
 <activity android:name=".Main" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection|colorMode|fontWeightAdjustment" android:exported="true" android:launchMode="singleTask">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>
-<service android:name=".Keep" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="true">
+<service android:name=".Keep" android:enabled="${serviceEnabled}" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="true">
 <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User controlled local dual virtual display session"/>
 </service>
 </application></manifest>

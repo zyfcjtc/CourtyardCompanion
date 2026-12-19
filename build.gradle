@@ -1,0 +1,132 @@
+plugins {
+    id 'com.android.application' version '8.9.2'
+    id 'org.jetbrains.kotlin.android' version '2.1.20'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.1.20'
+}
+
+// Never package assets/ or tools/ wholesale. Verify the pinned files on each build,
+// even if the user switched between bundled and locally calibrated templates.
+def stage = layout.buildDirectory.dir('generated/courtyard').get().asFile
+def stagedAssets = new File(stage, 'assets')
+def stagedRuntime = new File(stage, 'runtime')
+
+def verifyInputs = tasks.register('verifyInputs', Exec) {
+    commandLine 'python3', '-B', 'scripts/verify_apk.py', 'inputs'
+}
+def stageAssets = tasks.register('stageAssets', Exec) {
+    dependsOn verifyInputs
+    outputs.dir(stagedAssets)
+    outputs.upToDateWhen { false }
+    doFirst {
+        delete(stagedAssets)
+        stage.mkdirs()
+    }
+    commandLine 'python3', 'scripts/assets.py', '--stage', stagedAssets
+    doLast {
+        copy {
+            from 'LICENSE', 'NOTICE'
+            into new File(stagedAssets, 'licenses/CourtyardCompanion')
+        }
+    }
+}
+def stageRuntime = tasks.register('stageRuntime', Exec) {
+    dependsOn stageAssets
+    outputs.dir(stagedRuntime)
+    outputs.upToDateWhen { false }
+    doFirst {
+        delete(stagedRuntime)
+        stagedRuntime.mkdirs()
+    }
+    commandLine 'python3', 'scripts/prepare.py', '--offline', '--stage', stagedRuntime
+    doLast {
+        if (new File(stagedAssets, 'templates.txt').isFile()) {
+            copy {
+                from 'tools/names.onnx'
+                into new File(stagedRuntime, 'assets')
+            }
+        } else {
+            delete fileTree(new File(stagedRuntime, 'lib')) {
+                include '**/libonnxruntime*.so'
+            }
+        }
+    }
+}
+
+def uiPreview = providers.gradleProperty('uiPreview').orNull == 'true'
+
+android {
+    namespace 'dev.y700.duallab'
+    compileSdk 35
+    buildToolsVersion '35.0.1'
+    defaultConfig {
+        applicationId 'dev.y700.duallab'
+        minSdk 32
+        targetSdk 35
+        ndk { abiFilters 'arm64-v8a' }
+        versionCode 3
+        versionName '0.2.0'
+        manifestPlaceholders = [appLabel: '庭院小助手', serviceEnabled: 'true']
+    }
+    signingConfigs {
+        debug {
+            if (file('tools/debug.jks').isFile()) {
+                storeFile file('tools/debug.jks')
+                storePassword 'android'
+                keyAlias 'test'
+                keyPassword 'android'
+            }
+        }
+    }
+    buildTypes {
+        configureEach { vcsInfo.include = false }
+        debug {
+            debuggable uiPreview
+            if (uiPreview) {
+                applicationIdSuffix '.preview'
+                manifestPlaceholders = [appLabel: '庭院预览版', serviceEnabled: 'false']
+            }
+        }
+        // Production signing remains outside Gradle, in build.sh --release.
+    }
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            res.srcDirs = ['res']
+            assets.srcDirs = [stagedAssets, new File(stagedRuntime, 'assets')]
+            jniLibs.srcDirs = [new File(stagedRuntime, 'lib')]
+        }
+    }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs.useLegacyPackaging = true
+        dex.useLegacyPackaging = true
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn stageRuntime }
+
+// assembleDebug is also the direct entry point for the independent UI preview.
+def verifyDebugApk = tasks.register('verifyDebugApk', Exec) {
+    dependsOn 'packageDebug'
+    def tools = androidComponents.sdkComponents.sdkDirectory.get().dir("build-tools/${android.buildToolsVersion}")
+    def apk = layout.buildDirectory.file('outputs/apk/debug/CourtyardCompanion-debug.apk')
+    commandLine 'python3', '-B', 'scripts/verify_apk.py', uiPreview ? 'preview' : 'debug', tools.asFile, apk.get().asFile
+}
+tasks.matching { it.name == 'assembleDebug' }.configureEach { dependsOn verifyDebugApk }
+
+dependencies {
+    implementation files(fileTree(new File(stagedRuntime, 'jars')) {
+        include '*.jar'
+    }).builtBy(stageRuntime)
+    implementation platform('androidx.compose:compose-bom:2025.05.01')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    if (uiPreview) debugImplementation 'androidx.compose.ui:ui-tooling'
+}

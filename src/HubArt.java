@@ -19,42 +19,71 @@ final class HubArt extends View {
   for(int n=2;n<xy.length;n+=2)line.lineTo(xy[n],xy[n+1]);
   if(closed)line.close();c.drawPath(line,brush);
  }
- void gate(Canvas c,int ink,int shade){
+ private void gate(Canvas c){
+  int beam=0xffa73f38,ink=0xff281f31;
+  for(int side=-1;side<=1;side+=2){
+   c.save();c.scale(side,1);
+   fill(beam);path(c,true,17,4,23,4,26,49,20,49);
+   fill(0xffe7825d);path(c,true,17,4,18,4,21,48,20,48);
+   fill(ink);c.drawRect(19,43,27,49,brush);
+   c.restore();
+  }
   fill(ink);
-  path(c,true,-39,-2,-31,0,31,0,39,-2,33,2,-33,2);
-  path(c,true,-32,2,32,2,26,5,-26,5);
-  c.drawRect(-30,11,30,14,brush);
-  c.drawRect(-2,5,2,12,brush);
-  for(int sign:new int[]{-1,1}){
-   c.save();c.scale(sign,1);path(c,true,18,4,22,4,25,48,20,48);c.drawRect(19,44,26,48,brush);
-   fill(shade);path(c,true,18,5,19,5,21,43,20,43);fill(ink);c.restore();
+  line.rewind();line.moveTo(-44,-5);line.quadTo(0,1,44,-5);
+  line.lineTo(38,1);line.quadTo(0,5,-38,1);line.close();c.drawPath(line,brush);
+  fill(beam);path(c,true,-37,1,0,3,37,1,32,6,-32,6);
+  c.drawRect(-31,13,31,17,brush);
+  fill(ink);c.drawRect(-4,5,4,15,brush);
+  fill(0xffecc987);c.drawRect(-1,7,1,12,brush);
+  stroke(ink,1.1f);line.rewind();line.moveTo(-19,18);line.quadTo(0,28,19,18);c.drawPath(line,brush);
+  stroke(0xfffae7be,1.6f);
+  for(int x=-12;x<=12;x+=8){
+   float y=23-x*x*.014f;
+   path(c,false,x,y,x+1,y+2,x-1,y+3,x,y+5);
   }
-  stroke(ink,.85f);line.reset();line.moveTo(-19,16);line.quadTo(0,26,19,16);c.drawPath(line,brush);
-  for(int x=-12;x<13;x+=8)c.drawLine(x,21-x*x*.013f,x,24-x*x*.013f,brush);
  }
- void sky(Canvas c){
-  float w=getWidth(),h=getHeight();
-  float z=Math.min(h/162f,w/310f);
-  c.translate(w-122*z,h*.50f);c.scale(z,z);
-  brush.setShader(new RadialGradient(3,-12,118,0x62a4f8ef,0x0037cbb1,Shader.TileMode.CLAMP));
-  brush.setStyle(Paint.Style.FILL);c.drawCircle(3,-12,118,brush);brush.setShader(null);
-  fill(0x24e7fff4);c.drawCircle(3,-12,60,brush);
-  fill(0x38d8fffa);c.drawCircle(3,-12,53,brush);
-  fill(0xfff8e9ca);c.drawCircle(3,-12,47,brush);
-  fill(0x5deca879);c.drawCircle(16,-27,5,brush);c.drawCircle(23,-36,2,brush);
-  fill(0xb7437784);path(c,true,-166,60,-100,26,-76,31,-47,13,-34,18,-22,14,-4,26,35,6,43,9,80,-17,87,-9,140,-26,140,91,-166,91);
-  fill(0xff306072);path(c,true,-240,75,-148,44,-121,48,-89,27,-49,41,-31,31,4,44,44,31,74,11,88,15,135,-4,135,90,-240,90);
-  fill(0xff1b3a4c);path(c,true,-301,97,-201,64,-149,69,-81,52,-49,55,-19,48,20,48,61,59,85,53,101,33,152,8,152,110,-301,110);
-  c.save();c.translate(2,-9);c.scale(1.24f,1.24f);gate(c,0xff193246,0xffc37662);c.restore();
-  fill(0xff183545);path(c,true,-88,79,-39,51,38,51,88,80);
-  stroke(0xff739599,1);for(int i=0;i<6;i++)c.drawLine(-17-i*2,53+i*4,21+i*2,53+i*4,brush);
-  stroke(0xffbeddd9,1);for(int[] bird:new int[][]{{-75,-29},{-90,-22},{72,-41},{62,-47}}){
-   int x=bird[0],y=bird[1];path(c,false,x-4,y-1,x,y+1,x+4,y-2);
+ private void blossom(Canvas c,float x,float y,float size){
+  c.save();c.translate(x,y);c.scale(size,size);
+  fill(0xffefa99d);
+  for(int i=0;i<5;i++){
+   c.drawOval(-1.45f,-4,1.45f,0,brush);c.rotate(72);
   }
-  fill(0xfff6c698);for(int i=0;i<32;i++){
-   int x=(i*83%281)-162,y=(i*37%127)-63;
-   if(x*x+y*y>3300)c.drawCircle(x,y,i%4==0?1.4f:.7f,brush);
-  }
+  fill(0xffffe3a5);c.drawCircle(0,0,1.1f,brush);c.restore();
+ }
+ private void sky(Canvas c){
+  // Anchor the illustration to the lower right, leaving room for the status on narrow windows.
+  float w=getWidth(),h=getHeight(),z=Math.min(h/162f,w/465f);
+  if(z<=0)return;
+  c.save();c.translate(w-80*z,h-80*z);c.scale(z,z);
+  fill(Color.WHITE);
+  brush.setShader(new RadialGradient(-9,-19,90,0x80ffca8c,0x00ffca8c,Shader.TileMode.CLAMP));
+  c.drawCircle(-9,-19,90,brush);brush.setShader(null);
+  stroke(0x65f8d298,1);c.drawCircle(-9,-19,48,brush);
+  fill(0xffffeac4);c.drawCircle(-9,-19,42,brush);
+  fill(0x3fdb9068);c.drawCircle(-27,-36,6,brush);c.drawCircle(-35,-28,2.5f,brush);
+  // Spread the foothills in wide windows, keeping the moon and gate proportional.
+  float reach=Math.max(0,w*.4f/z-202);
+  c.save();c.translate(-reach*.45f,0);
+  stroke(0xffead6b1,1.5f);path(c,false,-85,-40,-80,-38,-75,-42);path(c,false,-73,-48,-69,-46,-66,-49);
+  c.restore();
+  fill(0x75fff3d8);c.drawRoundRect(-89-reach*.25f,-16,-28,-14,1,1,brush);c.drawRoundRect(-78-reach*.35f,-11,-57-reach*.25f,-9,1,1,brush);
+  fill(0xff78809a);path(c,true,-120-reach,81,-91-reach*.67f,43,-76-reach*.54f,48,
+    -66-reach*.35f,19,-57-reach*.33f,24,-43,10,-21,24,10,18,38,-5,56,7,85,-3,85,81);
+  fill(0xff495975);path(c,true,-128-reach*.87f,83,-86-reach*.5f,35,-75-reach*.46f,39,
+    -60-reach*.27f,27,-15,42,22,27,26,31,62,8,86,13,86,83);
+  fill(0xff253650);path(c,true,-126-reach,83,-88-reach*.58f,53,-57-reach*.35f,57,
+    -39,47,2,50,25,41,33,43,62,23,87,18,87,88);
+  c.save();c.translate(-7,-7);c.scale(1.08f,1.08f);gate(c);c.restore();
+  fill(0xff182338);path(c,true,-102,82,-44,46,30,46,65,37,82,29,82,82);
+  stroke(0xffad916f,1.3f);
+  for(int i=0;i<6;i++)c.drawLine(-23-i*3,48+i*6,9+i*3,48+i*6,brush);
+  // A plum branch frames the moon without crossing the text.
+  fill(0xff192338);path(c,true,86,-28,58,-51,44,-56,25,-53,14,-57,38,-61,48,-63,34,-73,53,-66,68,-56,86,-52);
+  stroke(0xff192338,2);path(c,false,60,-49,53,-31,39,-27);path(c,false,41,-59,16,-69,1,-67);
+  blossom(c,14,-68,.9f);blossom(c,24,-55,1.35f);blossom(c,33,-59,.85f);
+  blossom(c,55,-43,1.6f);blossom(c,48,-30,1.25f);blossom(c,69,-54,1.2f);
+  fill(0xfff4b2a4);path(c,true,31,-38,38,-37,34,-35);path(c,true,46,-12,51,-16,50,-13);
+  c.restore();
  }
  protected void onDraw(Canvas c){
   if(symbol==LANDSCAPE){sky(c);return;}

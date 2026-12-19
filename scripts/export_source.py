@@ -10,7 +10,13 @@ import assets
 ROOT = assets.ROOT
 ICON = "res/drawable-nodpi/courtyard_bunny.png"
 ICON_SHA256 = "b4d5c363f3b01680861229f2f912ec18f1ff035d7e3661290285daddc817a512"
+WRAPPER = "gradle/wrapper/gradle-wrapper.jar"
+WRAPPER_SHA256 = "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046"
 FILES = (
+    "gradlew", "gradlew.bat", "settings.gradle", "build.gradle", "gradle.properties",
+    "gradle/wrapper/gradle-wrapper.properties", "docs/compose-plan.md",
+    "src/Courtyard.kt", "src/Home.kt", "src/PlanEditor.kt", "src/Records.kt",
+    "src/PlanDraft.java", "tests/PlanDraftTest.java",
     "src/AppUpdates.java",
     "src/UpdateDownload.java",
     "src/UpdateIdentity.java",
@@ -24,10 +30,10 @@ FILES = (
     "src/BridgeCommand.java", "src/PrepDialogs.java", "src/DailyLane.java", "scripts/measure_device.py",
     "tests/test_assets.py", "tests/test_measure_device.py", "tests/InputBench.java", "tests/BridgeCommandTest.java",
     "res/mipmap-anydpi/ic_launcher.xml",
-    "src/RunReport.java", "src/ResultRows.java", "src/ResultPage.java", "tests/RunReportTest.java",
-    "src/BattleLimit.java", "src/RunSteps.java", "src/RunCard.java", "tests/EnduranceReplay.java", "tests/IdentityReplay.java",
+    "src/RunReport.java", "src/ResultRows.java", "tests/RunReportTest.java",
+    "src/BattleLimit.java", "src/RunSteps.java", "tests/EnduranceReplay.java", "tests/IdentityReplay.java",
     "tests/check_panel.py", "tests/check_time_limit.py", "tests/LimitRegression.java", "tests/RecoveryRegression.java", "tests/EntryDispatchRegression.java",
-    "tests/check_direct_start.py", "tests/DirectStartRegression.java",
+    "tests/check_direct_start.py", "tests/DirectStartRegression.java", "tests/EditorRegression.kt",
     "tests/BattleLimitTest.java", "tests/RunStepsTest.java", "tests/PlanStoreRegression.java",
     "tests/SharedPreferences.java", "tests/RunHistoryRegression.java",
     "src/PanelLease.java", "src/PanelPolicy.java", "src/PanelRun.java",
@@ -54,7 +60,7 @@ FILES = (
     ".gitignore", ".gitattributes", "LICENSE", "NOTICE", "README.md", "BUILDING.md", "CALIBRATION.md", "AndroidManifest.xml", "build.sh",
     "docs/single-player-plan.md", "docs/guide.md",
     "docs/preview-home.svg", "docs/preview-scrolls.svg", "docs/preview-results.svg", *assets.THIRD_PARTY,
-    "scripts/assets.py", "scripts/export_source.py", "scripts/prepare.py",
+    "scripts/assets.py", "scripts/export_source.py", "scripts/prepare.py", "scripts/verify_apk.py",
     "scripts/calibrate.py", "tests/replay.py", "tests/bench_threads.py", "tests/run.sh",
     "src/Battle.java", "src/Bridge.java", "src/Dashboard.java", "src/EntryLogin.java",
     "src/Instances.java", "src/Keep.java", "src/LearnedButton.java", "src/Main.java", "src/Frames.java",
@@ -81,16 +87,21 @@ def read_source(path):
     return data
 
 
+def read_pinned(label, digest):
+    path = ROOT / label
+    if path.resolve() != path:
+        raise SystemExit(f"请勿使用符号链接 {label}")
+    data = assets.read_file(path.parent, path.name)
+    if sha256(data).hexdigest() != digest:
+        raise SystemExit(f"文件校验失败，请复核后更新校验值 {label}")
+    return data
+
+
 def export(with_assets=True):
     files = {name: read_source(ROOT / name) for name in FILES}
-    # Only the approved launcher portrait may bypass the text-only source check.
-    icon = ROOT / ICON
-    if icon.resolve() != icon:
-        raise SystemExit("请勿使用符号链接作为桌面图标")
-    portrait = assets.read_file(icon.parent, icon.name)
-    if sha256(portrait).hexdigest() != ICON_SHA256:
-        raise SystemExit("桌面图标已变更，请复核后更新图标校验值")
-    files[ICON] = portrait
+    # The only non-text source files are pinned separately from game assets.
+    files[ICON] = read_pinned(ICON, ICON_SHA256)
+    files[WRAPPER] = read_pinned(WRAPPER, WRAPPER_SHA256)
     name = "CourtyardCompanion-source.zip" if with_assets else "CourtyardCompanion-base-source.zip"
     if with_assets:
         # Custom paths, extra screenshots and calibration inputs are never exported.
@@ -110,7 +121,7 @@ def export(with_assets=True):
             for label, data in sorted(files.items()):
                 info = ZipInfo(label)
                 info.create_system = 3
-                info.external_attr = 0o100644 << 16
+                info.external_attr = (0o100755 if label == "gradlew" else 0o100644) << 16
                 archive.writestr(info, data, compress_type=ZIP_DEFLATED)
         output.replace(dist / name)
     print(f"已导出 {len(files)} 个文件到 dist/{name}")

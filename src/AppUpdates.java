@@ -27,6 +27,7 @@ final class AppUpdates {
   this.a=a;current=version;prefs=a.getSharedPreferences("app_updates",0);
  }
  void schedule(){
+  if(a.uiPreview)return;
   a.ui.removeCallbacks(startup);
   if(!checking&&dialog==null&&(pending!=null||due()))a.ui.postDelayed(startup,1500);
  }
@@ -42,6 +43,7 @@ final class AppUpdates {
   else if(pending!=null){open();offer(pending);}
  }
  void check(){
+  if(a.uiPreview){a.plans.toast("界面预览不检查更新");return;}
   if(a.disposed||dialog!=null)return;
   open();
   if(!checking)query();

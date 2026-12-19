@@ -13,7 +13,9 @@ python3 scripts/prepare.py
 
 准备脚本从 [Maven Central](https://repo.maven.apache.org/maven2/) 获取缺少的 AAR，使用 SHA-256 校验后缓存到 `tools/`。依赖包括 Shizuku 13.1.5 的 api、aidl、provider、shared 、OpenCV 4.10.0 和 ONNX Runtime Android 1.22.0。脚本还会从 PyPI 获取 rapidocr-onnxruntime 1.4.4 的固定 wheel，只提取中文 PP-OCRv4 识别模型。依次检查 wheel、模型和内嵌字典的 SHA-256，无需安装 Python OCR 运行库。缓存校验失败时会停止，不会覆盖已有文件。
 
-## 离线构建与测试
+## 构建与测试
+
+使用随仓库提供的 Gradle Wrapper。第一次运行 `bash build.sh` 会下载 Gradle 8.11.1、Android Gradle Plugin 8.9.2、Kotlin 2.1.20 和 AndroidX 依赖。版本见 [build.gradle](build.gradle)。已有依赖缓存时可使用 `CC_GRADLE_OFFLINE=1 bash build.sh` 离线构建。
 
 ```sh
 python3 scripts/prepare.py --offline
@@ -22,13 +24,19 @@ bash tests/run.sh
 bash build.sh
 ```
 
-构建脚本从校验过的 AAR 重新提取 Java 和原生库，输出签名并验证过的 `CourtyardCompanion-debug.apk`。首次构建会生成本地调试密钥 `tools/debug.jks`。已有密钥会继续使用，以便覆盖安装。该密钥使用公开的测试口令，仅用于本地调试。请勿提交密钥。个人编译的安装包通常与 GitHub 下载版签名不同，不能互相覆盖安装。
+构建脚本从校验过的 AAR 重新提取 Java 和原生库，输出签名并验证过的 `CourtyardCompanion-debug.apk`。已存在的 `tools/debug.jks` 会继续使用。新环境默认使用 Android 标准调试密钥 `~/.android/debug.keystore`。该密钥使用公开的测试口令，仅用于本地调试。请勿提交密钥。个人编译的安装包通常与 GitHub 下载版签名不同，不能互相覆盖安装。
+
+### 仅检查界面
+
+准备好 Android SDK 和 JDK 环境变量后运行 `bash gradlew -PuiPreview=true assembleDebug`。生成的 `build/outputs/apk/debug/CourtyardCompanion-debug.apk` 使用独立包名 `dev.y700.duallab.preview` 和名称「庭院预览版」，模拟一组本体与分身。该包不会连接 Shizuku、启动游戏、检查更新或使用正式版的存储。预览包和普通调试包共用 Gradle 输出路径，安装前请核对 `output-metadata.json` 中的包名。
+
+打开预览版默认跟随系统主题。在该包启动时可传入字符串参数 `layout`，用 `phone` 在平板中查看 360 × 800 dp 浅色窗口，用 `landscape` 请求横屏浅色界面。参数仅对独立预览包有效。Android Studio 的 Compose Preview 也提供横景和任务结果示例。
 
 ### 发布完整 APK
 
 在准备好仓库内置素材和现有签名的环境中运行 `bash build.sh --release`。通过环境变量提供 `CC_KEYSTORE`（密钥库文件路径）、`CC_STORE_PASSWORD`（由本机安全注入的口令）和 `CC_CERT_SHA256`（可信旧版的签名证书 SHA-256，64 位小写十六进制）。不要把口令写入仓库或构建日志。此模式拒绝个人素材目录，不自动创建签名密钥，核对证书后才输出 `dist/CourtyardCompanion-full.apk`。
 
-后续版本同时递增清单中的 `versionName`（三段数字）和 `versionCode`，保持包名和签名不变。备份正式签名密钥和口令，避免把它们放进仓库或构建产物。使用与清单一致的 `vX.Y.Z` 标签发布到 `zyfcjtc/CourtyardCompanion`。在正式发布前，核对草稿中的 `CourtyardCompanion-full.apk`、对应源码及其校验值。发布说明使用纯文本，开头写清主要变化。
+后续版本同时递增 `build.gradle` 中的 `versionName`（三段数字）和 `versionCode`，保持包名和签名不变。备份正式签名密钥和口令，避免把它们放进仓库或构建产物。使用与清单一致的 `vX.Y.Z` 标签发布到 `zyfcjtc/CourtyardCompanion`。在正式发布前，核对草稿中的 `CourtyardCompanion-full.apk`、对应源码及其校验值。发布说明使用纯文本，开头写清主要变化。
 
 助手从 [GitHub 最新正式版](https://api.github.com/repos/zyfcjtc/CourtyardCompanion/releases/latest) 读取信息。APK 文件名固定，附件需为 `uploaded` 状态且包含 `sha256:` 开头的 `digest`。改名、迁移仓库或更换签名前，需先考虑已安装版本的更新路径。
 
@@ -86,7 +94,7 @@ python3 -m zipfile -l dist/CourtyardCompanion-source.zip
 
 发布 APK 时，请在同一下载页提供与该版本匹配的完整对应源码和构建脚本，并核对第三方依赖、模型与素材的分发条件。
 
-新增源码文件后，请同步更新 `.gitignore` 和 `scripts/export_source.py` 中的 `FILES`。桌面图标 PNG 由路径和 SHA-256 单独校验。替换图标后请核对图片并更新 `ICON_SHA256`。脚本可拦截部分本机路径、设备序列号及密钥格式。请复核 ZIP 内容、代码示例、署名、依赖和分发授权，再决定是否上传。脚本不包含 Git 历史，也不会连接 GitHub。不要上传整个工作目录。
+新增源码文件后，请同步更新 `.gitignore` 和 `scripts/export_source.py` 中的 `FILES`。桌面图标 PNG 与 Gradle Wrapper JAR 按路径和 SHA-256 分别校验。替换图标后请核对图片并更新 `ICON_SHA256`。脚本可拦截部分本机路径、设备序列号及密钥格式。请复核 ZIP 内容、代码示例、署名、依赖和分发授权，再决定是否上传。脚本不包含 Git 历史，也不会连接 GitHub。不要上传整个工作目录。
 
 默认的 `dist/CourtyardCompanion-source.zip` 可构建完整版。运行 `python3 scripts/export_source.py --without-assets` 可额外生成 `dist/CourtyardCompanion-base-source.zip`，仅用于构建不含识图数据的基础版。源码导出不读取 `CC_ASSETS` 指向的个人目录，也不包含整屏截图、私钥、SDK、APK 或个人笔记。
 

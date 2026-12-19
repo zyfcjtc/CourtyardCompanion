@@ -9,7 +9,7 @@ import android.widget.*;
 import android.util.Log;
 import rikka.shizuku.Shizuku;
 import java.util.concurrent.*;
-public class Main extends Activity implements ServiceConnection {
+public class Main extends androidx.activity.ComponentActivity implements ServiceConnection {
  static final String TAG="CourtyardCompanion";
  final ExecutorService work=Executors.newSingleThreadExecutor();
  final LiveNames names=new LiveNames(this);
@@ -35,7 +35,7 @@ public class Main extends Activity implements ServiceConnection {
   }
  };
  boolean interactiveUnlocked(){return power.isInteractive()&&!keys.isKeyguardLocked();}
- boolean canAutomate(){return !disposed&&!closing&&interactiveUnlocked();}
+ boolean canAutomate(){return !uiPreview&&!disposed&&!closing&&interactiveUnlocked();}
  void openPreview(){if(hub!=null)hub.preview();}
 
  volatile int limit=30,queue;
@@ -49,11 +49,12 @@ public class Main extends Activity implements ServiceConnection {
  Dashboard dashboard;
  EntryLogin login;
  AutoEntry auto;PlanManager plans;
- boolean templates;
+ boolean templates,uiPreview;
 
  final Shizuku.OnBinderReceivedListener ready=()->connect(true);
  final Shizuku.OnRequestPermissionResultListener perm=(r,g)->connect(false);
  void connect(boolean ask){
+  if(uiPreview)return;
   if(!Shizuku.pingBinder()){note("等待 Shizuku 服务");return;}
   if(Shizuku.checkSelfPermission()!=0){
    note("请允许 Shizuku 授权");if(ask)Shizuku.requestPermission(42);return;
@@ -346,6 +347,7 @@ public class Main extends Activity implements ServiceConnection {
   previewPanel.extras.setVisibility(any?View.VISIBLE:View.GONE);
  }
  void openSet(int mask,boolean test){
+  if(uiPreview){plans.toast("界面预览不会启动游戏");return;}
   if(!canAutomate()||!visible||retiring){note("请等所有画面结束后再启动");return;}
   if(bridge==null){connect(true);return;}
   if(opening||bot!=null&&bot.running||login.busy()||auto.busy()){note("请先结束任务或等待启动完成");return;}
@@ -424,7 +426,16 @@ public class Main extends Activity implements ServiceConnection {
    if(bot!=null&&bot.running){if(bot.manual)bot.confirm();else bot.interrupt();}
  }
  public void onCreate(Bundle state){
-  super.onCreate(state);capture.start();
+  super.onCreate(state);
+  androidx.activity.EdgeToEdge.enable(this);
+  capture.start();
+  uiPreview=getPackageName().endsWith(".preview");
+  if(uiPreview&&"landscape".equals(getIntent().getStringExtra("layout")))
+   setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+  getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+  getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+   @Override public void handleOnBackPressed(){navigateBack();}
+  });
   power=getSystemService(PowerManager.class);keys=getSystemService(KeyguardManager.class);
   registerReceiver(off,new IntentFilter(Intent.ACTION_SCREEN_OFF));
   for(int i=0;i<slots.length;i++)slots[i]=new Slot(i);
@@ -440,6 +451,12 @@ public class Main extends Activity implements ServiceConnection {
   setContentView(hub.base);
   Keep.attach(this);
   hub.show(Hub.HOME);
+  if(uiPreview){
+   // A separate, unprivileged design build. No service listener or game launch.
+   bridge=new Binder();dashboard.refresh(false);
+   note("界面预览 · 模拟账号，未连接游戏");
+   return;
+  }
   Shizuku.addRequestPermissionResultListener(perm);Shizuku.addBinderReceivedListenerSticky(ready);
  }
  private final Runnable meter=this::refreshMeter;
@@ -497,21 +514,21 @@ public class Main extends Activity implements ServiceConnection {
   super.onConfigurationChanged(c);
   for(Slot s:slots)s.gesture.cancel();
   if(hub!=null)hub.resize();
-  if(plans!=null)plans.resize();
  }
  @Override protected void onNewIntent(Intent intent){
   super.onNewIntent(intent);
   if(Keep.requestsEnd(this,intent.getAction()))requestEnd();
-  else if(hub!=null&&Keep.CONSOLE.equals(intent.getAction()))hub.show(Hub.HOME);
+  else if(hub!=null&&hub.tab!=Hub.EDITOR&&Keep.CONSOLE.equals(intent.getAction()))hub.show(Hub.HOME);
  }
- @Override public void onBackPressed(){
+ void navigateBack(){
   if(panelRun.running()){panelRun.restore();return;}
-  if(hub.tab==Hub.RESULTS)hub.backFromResults();
+  if(hub.tab==Hub.EDITOR)hub.cancelEditor();
+  else if(hub.tab==Hub.RESULTS)hub.backFromResults();
   else if(hub.tab!=Hub.HOME)hub.show(Hub.HOME);else moveTaskToBack(true);
  }
  @Override protected void onDestroy(){
   disposed=true;updates.destroy();panelRun.destroy();unregisterReceiver(off);Keep.detach(this);hub.dispose();ui.removeCallbacks(meter);
-  Shizuku.removeBinderReceivedListener(ready);Shizuku.removeRequestPermissionResultListener(perm);
+  if(!uiPreview){Shizuku.removeBinderReceivedListener(ready);Shizuku.removeRequestPermissionResultListener(perm);}
   stopBoth();
   // stopBoth queues the display releases before the last capture callback.
   work.execute(()->new Handler(capture.getLooper()).post(()->{

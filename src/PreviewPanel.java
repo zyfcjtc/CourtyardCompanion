@@ -16,7 +16,6 @@ final class PreviewPanel extends LinearLayout {
  private final LinearLayout pair;
  final LinearLayout extras;
  private final Control rate,current,test,end;
- private final TextView title;
  final TextView status;
  private RunSteps.Notice messageType=RunSteps.Notice.IDLE;
  private final LinearLayout actions;
@@ -32,9 +31,9 @@ final class PreviewPanel extends LinearLayout {
 
   LinearLayout head=ui.row(false);addView(head,band(10,0));
   Control home=new Control("返回首页",HubArt.BACK,SURFACE,WHITE,()->a.hub.show(Hub.HOME));
-  home.iconOnly(true);head.addView(home,dp(48),dp(48));ui.space(head,12);
-  title=line("游戏预览",22,WHITE);head.addView(title,new LayoutParams(0,-2,1));
-  rate=new Control("上限 "+a.limit+" FPS",HubArt.RATE,0xff173238,MINT,this::nextRate);
+  home.iconOnly(true);head.addView(home,dp(48),dp(48));
+  head.addView(new Space(a),new LayoutParams(0,0,1));
+  rate=new Control("上限 "+a.limit+" FPS",HubArt.RATE,SURFACE,GOLD,this::nextRate);
   head.addView(rate,-2,dp(48));
 
   status=ui.tx("等待 Shizuku…",14,MUTED);
@@ -52,7 +51,7 @@ final class PreviewPanel extends LinearLayout {
   actions=ui.row(false);addView(actions,band(10,12));
   current=new Control("停止任务",1,MINT,INK,a::controlCurrent);
   test=new Control("触控测试",HubArt.TOUCH,EDGE,WHITE,()->a.start(-1));
-  end=new Control("全部结束",HubArt.END,0xff392631,ROSE,a::requestEnd);
+  end=new Control("全部结束",HubArt.END,0xff482931,ROSE,a::requestEnd);
   Control hide=new Control("转入后台",HubArt.HIDE,EDGE,WHITE,()->a.moveTaskToBack(true));
   for(Control c:new Control[]{current,test,hide,end}){
    LayoutParams lp=new LayoutParams(0,dp(52),1);
@@ -95,7 +94,6 @@ final class PreviewPanel extends LinearLayout {
    }
    int inset=dp(10);pair.setPadding(inset,0,inset,0);extras.setPadding(inset,0,inset,0);
    rate.icon.setVisibility(available<dp(340)?GONE:VISIBLE);
-   title.setVisibility(available<dp(305)?GONE:VISIBLE);
    for(int i=0;i<actions.getChildCount();i++){
     Control c=(Control)actions.getChildAt(i);
     c.icon.setVisibility(available<dp(490)?GONE:VISIBLE);
@@ -173,7 +171,10 @@ final class PreviewPanel extends LinearLayout {
    GradientDrawable bg=ui.shape(SURFACE,18);bg.setStroke(dp(1),EDGE);
    setBackground(bg);setClipToOutline(true);
    LinearLayout head=ui.row(false);head.setPadding(dp(16),0,dp(16),0);addView(head,-1,dp(44));
-   View dot=new View(a);dot.setBackground(ui.shape(accent,5));head.addView(dot,dp(9),dp(9));ui.space(head,9);
+   boolean clone=s.i==1;
+   head.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+     new int[]{clone?0xff3b3430:0xff442d38,SURFACE}));
+   head.addView(PreviewSky.emblem(a,clone,accent),dp(18),dp(18));ui.space(head,9);
    name=line("",16,WHITE);name.setTypeface(Typeface.DEFAULT_BOLD);
    head.addView(name,new LayoutParams(0,-2,1));
    stats=line("",13,MUTED);head.addView(stats,-2,-2);
@@ -186,7 +187,7 @@ final class PreviewPanel extends LinearLayout {
      super.onMeasure(w,h);
     }
    };
-   box.setBackgroundColor(0xff0c1926);
+   box.setBackgroundColor(0xff0c1320);
    addView(box,new LayoutParams(-1,0,1));
    if(s.i<2){
     idle=new FrameLayout(a);box.addView(idle,-1,-1);

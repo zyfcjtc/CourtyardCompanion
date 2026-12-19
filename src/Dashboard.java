@@ -50,6 +50,7 @@ final class Dashboard {
   revision++;current=null;failed=false;changed();
  }
  boolean canLaunch(int mask,boolean test){
+  if(a.uiPreview)return false;
   Instances list=current;
   if(list==null||a.bridge==null||!a.bridge.isBinderAlive())return false;
   int[] users=new int[a.slots.length];
@@ -57,6 +58,11 @@ final class Dashboard {
   return list.canLaunch(users,mask,test);
  }
  void refresh(boolean show){
+  if(a.uiPreview){
+   if(show){a.plans.toast("界面预览使用模拟账号");return;}
+   if(current==null)assign(new Instances("0,1,1").withClones(a.getPreferences(0).getBoolean(USE_CLONES,true)),-1);
+   return;
+  }
   if(!idle()){
    if(show&&a.active&&current!=null)dialog();
    return;

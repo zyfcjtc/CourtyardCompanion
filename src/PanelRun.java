@@ -13,7 +13,7 @@ import java.util.concurrent.*;
 /** One voluntary, foreground-only display lease. Never unlock or wake a sleeping device. */
 final class PanelRun {
  private static final String TESTED="panel.test.2";
- private static final String HELP="只关闭内屏，设备仍然解锁。请保持助手全屏，放在安全位置，避免盲触。需要中止时按电源键锁屏，再重新点亮。";
+ static final String HELP="只关闭内屏，设备仍然解锁。请保持助手全屏，放在安全位置，避免盲触。需要中止时按电源键锁屏，再重新点亮。";
  private final Main a;
  private final SharedPreferences prefs;
  private final Display display;
@@ -36,14 +36,9 @@ final class PanelRun {
  boolean probing(){return session!=null&&session.test;}
  boolean running(){return session!=null;}
  boolean off(){return session!=null&&session.sent;}
- void clear(){prefs.edit().remove(TESTED).apply();}
- CheckBox choice(LinearLayout parent){
-  CheckBox box=a.plans.check("本次进入庭院后关闭内屏（实验）",false);
-  box.setEnabled(tested());parent.addView(box);
-  parent.addView(a.plans.tx(tested()?HELP+" 最长 30 分钟，超时仅恢复显示。":"先到「设置 → 关屏运行」完成本机自检。",13,Hub.MUTED));
-  return box;
- }
+ void clear(){prefs.edit().remove(TESTED).apply();a.hub.surface.revokePanel();}
  void explain(){
+  if(a.uiPreview){a.plans.toast("界面预览不执行关屏自检");return;}
   if(!fullScreen()){a.plans.toast("请在主屏全屏打开助手");return;}
   if(a.active||a.plans.blocked()||running()){a.plans.toast("请先结束当前画面再自检");return;}
   if(a.bridge==null){a.connect(true);return;}
@@ -64,7 +59,7 @@ final class PanelRun {
   if(a.dashboard.revision!=revision||!a.plans.hasPair()||!a.dashboard.canLaunch(3,true)){
    a.plans.toast("实例已变化，请重新打开关屏自检");return;
   }
-  clear();a.hub.page=-1;
+  clear();
   Session s=new Session(null,target);session=s;
   a.openSet(3,true);s.serial=a.queue;
   if(!a.active||!a.testing){session=null;return;}
@@ -235,7 +230,7 @@ final class PanelRun {
     boolean ok=passed&&attempt<26&&on&&a.canAutomate()&&a.queue==serial&&a.bridge==service;
     if(ok)prefs.edit().putString(TESTED,Build.FINGERPRINT).apply();
     if(a.queue==serial&&a.testing&&a.active)a.stopBoth();
-    a.hub.page=-1;a.hub.refresh();
+    a.hub.refresh();
     String outcome=ok?"自检通过 · 本体侧 "+counts[0]+" 次，分身侧 "+counts[1]+" 次，显示已恢复。":"自检未通过 · "+reason;
     a.note(outcome);
     if(a.visible&&a.hasWindowFocus()&&!a.isFinishing())a.plans.toast(outcome);

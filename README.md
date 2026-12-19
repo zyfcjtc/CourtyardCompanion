@@ -39,7 +39,7 @@
 
 ## 界面展示
 
-手机竖屏时，首页的「上次任务」在日志上方。「新建方案」和「刷绘卷」按账号列出阵容，角色名显示不全时可长按查看。放大系统字号后，部分选项会换行，向下滑动即可查看。
+0.2.0 采用和纸米白、墨蓝与朱砂配色，支持跟随系统切换深浅主题。窄窗口使用底部导航，宽窗口使用侧栏。平板横屏时，副本设置和每个账号的阵容并排显示。
 
 <p align="center">
   <a href="./docs/preview-home.svg"><img width="250" src="./docs/preview-home.svg" alt="首页示例，双号日常方案已就绪，可查看上次任务结果"></a>
@@ -47,7 +47,7 @@
   <a href="./docs/preview-results.svg"><img width="250" src="./docs/preview-results.svg" alt="任务结果示例，按本体和分身对照换装、结算和花合战奖励"></a>
 </p>
 
-<p align="center"><sub>首页 · 刷绘卷 · 任务结果　｜　示意图使用模拟数据，点图可放大。</sub></p>
+<p align="center"><sub>首页 · 刷绘卷 · 任务结果　｜　图中为 0.1.1 的模拟数据示意图，点图可放大。</sub></p>
 
 ## 注意事项
 
@@ -59,7 +59,7 @@
 
 ## 下载安装
 
-需要 **Android 12L（API 32）及以上**、**arm64-v8a** 和包名为 `com.netease.onmyoji` 的《阴阳师》。仅安装游戏本体即可单人使用，双开需要设备已有可用的系统分身。
+需要 **Android 12L（API 32）及以上**、**arm64-v8a** 和包名为 `com.netease.onmyoji` 的《阴阳师》。仅安装游戏本体即可单人使用，双开需要设备已有可用的系统分身。使用 16 KB 内存页的设备请先查看[原生库兼容性说明](./docs/guide.md#验证范围)。
 
 1. 按 [Shizuku 官方教程](https://shizuku.rikka.app/zh-hans/guide/setup/) 安装并启动 Shizuku。
 2. 从 [Releases](https://github.com/zyfcjtc/CourtyardCompanion/releases/latest) 下载 `CourtyardCompanion-full.apk`，安装到游戏本体所在的系统用户下。打开助手，允许使用 Shizuku。完整版已内置识图素材和中文识别模型。
@@ -78,7 +78,7 @@
 1. 确认首页显示「本体和分身」。进入「任务 → 新建方案」，填写方案名，保留默认开启的「刷副本」。
 2. 选择「八岐大蛇 → 魂土 → 组队 · 双号」，指定本体为队长，最多轮数填 `3`，打开「庭院一键完成」。
 3. 在「阵容与御魂」分别核对两边的队伍。需要换队时，点「沿用当前」，选「按编号选择阵容」，填写游戏里的分组号和队伍号。需要同时换装再勾选「套用预设御魂」。
-4. 点「保存并开始」。下次选中这份方案，回首页点「开始」即可。
+4. 展开「运行设置」，按需选择领取每日红包和花合战奖励、完成后关闭游戏。这些设置只对本次启动生效。点「保存并开始」。下次选中这份方案后，可在首页核对运行设置再点「开始」。
 
 只做日常时，关闭「刷副本」。临时刷几轮可以直接点「任务 → 刷绘卷」，无需保存方案。
 
@@ -113,7 +113,7 @@
 
 | 模块 | 技术与实现 |
 | --- | --- |
-| Android 客户端 | Java、原生 Android View 和前台服务，负责[任务界面](./src/Hub.java)、[方案管理](./src/PlanManager.java)和[运行状态通知](./src/Keep.java)。 |
+| Android 客户端 | Kotlin、Jetpack Compose 和 Material 3 实现[主界面](./src/Courtyard.kt)、[方案编辑](./src/PlanEditor.kt)和[任务结果](./src/Records.kt)。Java 负责[启动校验](./src/PlanManager.java)、[预览与触控](./src/PreviewPanel.java)和[前台服务](./src/Keep.java)。 |
 | 实例与触控 | [Shizuku API](https://github.com/RikkaApps/Shizuku-API) 13.1.5 通过 UserService 和 Binder 调用[设备端服务](./src/Bridge.java)。每个实例使用独立的 1280 × 720 `VirtualDisplay`，按屏幕 ID 分发输入。 |
 | 画面采集 | [SurfaceTexture、EGL 和 OpenGL ES 2.0](./src/Preview.java) 共享渲染资源，为预览和本地识图提供画面。 |
 | 图像识别 | [OpenCV](https://github.com/opencv/opencv) 4.10.0 在指定区域做[模板匹配](./src/Vision.java)，识别按钮、副本、房间和结算状态。 |
@@ -132,7 +132,7 @@ bash tests/run.sh
 bash build.sh
 ```
 
-本地调试包输出到 `CourtyardCompanion-debug.apk`。自行构建的签名通常与正式版不同，无法直接覆盖安装。Python 用于准备依赖、校准和离线回放，手机上无需安装 Python。
+首次构建时 Gradle Wrapper 会下载 Gradle 和界面依赖。本地调试包输出到 `CourtyardCompanion-debug.apk`。自行构建的签名通常与正式版不同，无法直接覆盖安装。Python 用于准备依赖、校准和离线回放，手机上无需安装 Python。
 
 ## 相关项目与致谢
 

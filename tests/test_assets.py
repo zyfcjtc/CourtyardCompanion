@@ -23,6 +23,21 @@ class DistributionTest(unittest.TestCase):
                 assets.collect()
                 custom.assert_called_once_with(Path(expected))
 
+    def test_gradle_sources(self):
+        required = {"gradlew", "gradlew.bat", "settings.gradle", "build.gradle", "gradle.properties",
+                    "gradle/wrapper/gradle-wrapper.properties", "docs/compose-plan.md", "src/Courtyard.kt",
+                    "src/Home.kt", "src/PlanEditor.kt", "src/Records.kt", "src/PlanDraft.java",
+                    "tests/PlanDraftTest.java"}
+        self.assertFalse(required.difference(export_source.FILES))
+        self.assertNotIn(export_source.WRAPPER, export_source.FILES)
+        self.assertTrue(export_source.read_pinned(export_source.WRAPPER, export_source.WRAPPER_SHA256))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(export_source, "ROOT", Path(tmp).resolve()):
+            wrapper = export_source.ROOT / export_source.WRAPPER
+            wrapper.parent.mkdir(parents=True)
+            wrapper.write_bytes(b"tampered")
+            with self.assertRaisesRegex(SystemExit, "gradle-wrapper.jar"):
+                export_source.read_pinned(export_source.WRAPPER, export_source.WRAPPER_SHA256)
+
     def test_required_notices(self):
         for name in ("LICENSE", "NOTICE", *assets.THIRD_PARTY):
             self.assertIn(name, export_source.FILES)
@@ -57,13 +72,14 @@ class DistributionTest(unittest.TestCase):
             for name, data in pack.items():
                 (folder / name).write_bytes(data)
             (folder / "unrelated.png").write_bytes(b"do not export")
-            for name in (*export_source.FILES, export_source.ICON, "scripts/assets.sha256"):
+            for name in (*export_source.FILES, export_source.ICON, export_source.WRAPPER, "scripts/assets.sha256"):
                 dest = scratch / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, dest)
             with patch.object(assets, "ASSETS", folder), patch.object(assets, "LOCK", scratch / "scripts/assets.sha256"), \
                     patch.object(export_source, "ROOT", scratch), patch.dict(os.environ, CC_ASSETS="never-read", DUAL_ASSETS="never-read"):
-                files = set(export_source.FILES) | {export_source.ICON}
+                files = set(export_source.FILES) | {export_source.ICON, export_source.WRAPPER}
+                (scratch / "gradle/wrapper/unrelated.jar").write_bytes(b"do not export")
                 for include, filename in [(True, "CourtyardCompanion-source.zip"), (False, "CourtyardCompanion-base-source.zip")]:
                     export_source.export(include)
                     with ZipFile(scratch / "dist" / filename) as z:
@@ -73,6 +89,8 @@ class DistributionTest(unittest.TestCase):
                             expected.update("assets/" + key for key in pack)
                         self.assertEqual(set(z.namelist()), expected)
                         self.assertIsNone(z.testzip())
+                        self.assertEqual(z.getinfo("gradlew").external_attr >> 16, 0o100755)
+                        self.assertEqual(z.read(export_source.WRAPPER), (ROOT / export_source.WRAPPER).read_bytes())
                 # A checkout with a manifest but no templates must never silently build a base APK.
                 (folder / "templates.txt").unlink()
                 with patch.dict(os.environ, CC_ASSETS="", DUAL_ASSETS=""), self.assertRaises(SystemExit):
