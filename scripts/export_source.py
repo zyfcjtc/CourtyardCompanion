@@ -52,7 +52,7 @@ FILES = (
     "src/PreviewPanel.java", "src/PreviewSky.java", "src/PreviewGesture.java", "tests/PreviewGestureTest.java",
     "src/AutoEntry.java", "src/Hub.java", "src/HubArt.java",
     ".gitignore", ".gitattributes", "LICENSE", "NOTICE", "README.md", "BUILDING.md", "CALIBRATION.md", "AndroidManifest.xml", "build.sh",
-    "docs/single-player-plan.md", *assets.THIRD_PARTY,
+    "docs/single-player-plan.md", "docs/guide.md", "docs/preview.svg", *assets.THIRD_PARTY,
     "scripts/assets.py", "scripts/export_source.py", "scripts/prepare.py",
     "scripts/calibrate.py", "tests/replay.py", "tests/bench_threads.py", "tests/run.sh",
     "src/Battle.java", "src/Bridge.java", "src/Dashboard.java", "src/EntryLogin.java",

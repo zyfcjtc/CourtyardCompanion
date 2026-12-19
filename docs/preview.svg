@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="676" viewBox="0 0 1200 676" role="img" aria-labelledby="title desc">
+<title id="title">庭院小助手界面示意</title>
+<desc id="desc">首页、刷绘卷和双号任务结果。所有方案和结果均为模拟数据。</desc>
+<defs><linearGradient id="sky"><stop stop-color="#143c47"/><stop offset="1" stop-color="#2b4868"/></linearGradient></defs>
+<g font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<g transform="translate(0 0)">
+<rect x="0" y="0" width="388" height="676" rx="22" fill="#0a131e"/>
+
+<g transform="translate(18 18)">
+<rect x="0" y="0" width="39" height="39" rx="12" fill="#184749"/><path d="M12 21C4 -2 15 2 18 18C19 1 34 -3 25 20C38 36 2 37 12 21Z" fill="#fff2d5" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="24" r="1.4" fill="#09282a"/><circle cx="23" cy="24" r="1.4" fill="#09282a"/><circle cx="27" cy="15" r="3.5" fill="#ee826d"/>
+</g><text x="68" y="46" font-size="22" fill="#f2f6fb" font-weight="700">庭院小助手</text><rect x="234" y="21" width="136" height="33" rx="17" fill="#173238"/><circle cx="252" cy="38" r="4" fill="#78e5ca"/><text x="264" y="43" font-size="14" fill="#78e5ca" font-weight="500">Shizuku 已连接</text>
+<g transform="translate(18 75)">
+<rect x="0" y="0" width="352" height="144" rx="19" fill="url(#sky)"/>
+<circle cx="276" cy="62" r="46" fill="#fee5ae"/>
+<circle cx="276" cy="62" r="52" fill="#ffe9bd24"/>
+<path d="M180 115L230 75 244 89 274 61 305 90 338 72 352 85V120H180Z" fill="#367184" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M146 116L195 100 223 106 255 87 280 107 318 86 352 107V125H152Z" fill="#24566c" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M140 144L210 115 271 122 312 107 352 116V126Q352 144 334 144Z" fill="#143644" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M223 48Q276 62 329 48L325 57Q276 69 227 57Z" fill="#102535" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M234 73h84M253 60l-3 57M299 60l3 57M276 61v10" fill="none" stroke="#102535" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M261 119H291M256 126H296M250 134H302" fill="none" stroke="#396476" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M207 29l4 3 5-4M185 46l4 2 4-4" fill="none" stroke="#b4ced2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="173" cy="21" r="1.6" fill="#ffd395"/>
+<circle cx="135" cy="34" r="1.1" fill="#ffd395"/>
+<circle cx="332" cy="25" r="1.8" fill="#ffd395"/>
+<circle cx="24" cy="31" r="4" fill="#78e5ca"/>
+<text x="36" y="36" font-size="15" fill="#78e5ca" font-weight="500">本体和分身</text>
+<text x="20" y="77" font-size="29" fill="#f2f6fb" font-weight="700">准备就绪</text>
+<text x="20" y="107" font-size="15" fill="#c0dce0">虚拟屏独立运行，登录时</text>
+<text x="20" y="128" font-size="15" fill="#c0dce0">可以切换到其他应用。</text>
+</g>
+<rect x="18" y="234" width="352" height="102" rx="16" fill="#152434" stroke="#26394b"/>
+<text x="36" y="262" font-size="15" fill="#78e5ca" font-weight="600">当前任务</text><g transform="translate(347 259)">
+<path d="M-3 -5l5 5-5 5" fill="none" stroke="#aac0d2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="36" y="293" font-size="21" fill="#f2f6fb" font-weight="600">日常与魂土</text>
+<text x="36" y="318" font-size="15" fill="#aac0d2">双号组队  ·  3 轮  ·  含日常</text>
+<rect x="18" y="348" width="352" height="97" rx="16" fill="#152434" stroke="#26394b"/>
+<text x="36" y="375" font-size="15" fill="#ffd395" font-weight="600">游戏预览</text><g transform="translate(347 371)">
+<path d="M-3 -5l5 5-5 5" fill="none" stroke="#aac0d2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="36" y="403" font-size="20" fill="#f2f6fb" font-weight="600">本体和分身</text>
+<text x="36" y="427" font-size="15" fill="#aac0d2">手动启动、独立触控与帧率设置</text>
+<rect x="18" y="457" width="352" height="51" rx="16" fill="#152434" stroke="#26394b"/>
+<text x="36" y="489" font-size="17" fill="#f2f6fb" font-weight="500">运行设置</text><path d="M340 480l5 5 5-5" fill="none" stroke="#78e5ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="18" y="539" width="135" height="49" rx="15" fill="#26394b"/><text x="85.5" y="570" font-size="16" fill="#78e5ca" font-weight="700" text-anchor="middle">双号后台登录</text><rect x="164" y="539" width="206" height="49" rx="15" fill="#78e5ca"/><text x="267" y="570" font-size="16" fill="#09282a" font-weight="700" text-anchor="middle">开始 · 日常与魂土</text>
+<rect x="0" y="610" width="388" height="44" rx="0" fill="#111f2d"/><rect x="0" y="632" width="388" height="44" rx="22" fill="#111f2d"/>
+<rect x="16" y="622" width="69" height="38" rx="19" fill="#1b4145"/><text x="50" y="647" font-size="16" fill="#78e5ca" font-weight="500" text-anchor="middle">首页</text><text x="146" y="647" font-size="16" fill="#aac0d2" font-weight="500" text-anchor="middle">任务</text><text x="242" y="647" font-size="16" fill="#aac0d2" font-weight="500" text-anchor="middle">日志</text><text x="338" y="647" font-size="16" fill="#aac0d2" font-weight="500" text-anchor="middle">设置</text>
+</g>
+<g transform="translate(406 0)">
+<rect x="0" y="0" width="388" height="676" rx="22" fill="#0a131e"/>
+<path d="M36 25L24 37l12 12M25 37h19" fill="none" stroke="#78e5ca" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><text x="59" y="45" font-size="24" fill="#f2f6fb" font-weight="700">刷绘卷</text>
+<rect x="18" y="75" width="352" height="516" rx="16" fill="#152434" stroke="#26394b"/>
+<text x="34" y="109" font-size="15" fill="#aac0d2">副本</text><rect x="34" y="119" width="154" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="45" y="146" font-size="16" fill="#f2f6fb" font-weight="500">八岐大蛇</text><path d="M162 138l5 5 5-5" fill="none" stroke="#78e5ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="200" y="109" font-size="15" fill="#aac0d2">层数</text><rect x="200" y="119" width="154" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="211" y="146" font-size="16" fill="#f2f6fb" font-weight="500">魂土 · 悲鸣</text><path d="M328 138l5 5 5-5" fill="none" stroke="#78e5ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="190" font-size="15" fill="#aac0d2">模式</text><rect x="34" y="200" width="154" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="45" y="227" font-size="16" fill="#f2f6fb" font-weight="500">组队 · 双号</text><path d="M162 219l5 5 5-5" fill="none" stroke="#78e5ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="200" y="190" font-size="15" fill="#aac0d2">队长</text><rect x="200" y="200" width="154" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="211" y="227" font-size="16" fill="#f2f6fb" font-weight="500">本体</text><path d="M328 219l5 5 5-5" fill="none" stroke="#78e5ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="271" font-size="15" fill="#aac0d2">最多轮数</text><rect x="34" y="281" width="154" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="45" y="308" font-size="16" fill="#f2f6fb" font-weight="500">3</text><text x="200" y="271" font-size="15" fill="#aac0d2">限时（分钟）</text><rect x="200" y="281" width="154" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="211" y="308" font-size="16" fill="#f2f6fb" font-weight="500">不限</text>
+<text x="34" y="355" font-size="16" fill="#aac0d2">阵容与御魂</text><path d="M130 350H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(34 383)">
+<text x="0" y="0" font-size="17" fill="#f2f6fb" font-weight="600">本体 · 队长</text>
+<rect x="0" y="12" width="214" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="12" y="39" font-size="16" fill="#f2f6fb">按编号选择阵容</text><path d="M188 31l5 5 5-5" fill="none" stroke="#78e5ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="225" y="12" width="95" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="272" y="39" font-size="17" fill="#f2f6fb" text-anchor="middle">2, 2</text>
+<rect x="0" y="67" width="18" height="18" rx="4" fill="#78e5ca"/><path d="M4 76l4 4 6-8" fill="none" stroke="#09282a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="28" y="82" font-size="15" fill="#78e5ca">套用预设御魂</text>
+</g>
+<g transform="translate(34 492)">
+<text x="0" y="0" font-size="17" fill="#f2f6fb" font-weight="600">分身 · 队员</text>
+<rect x="0" y="12" width="214" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="12" y="39" font-size="16" fill="#f2f6fb">按编号选择阵容</text><path d="M188 31l5 5 5-5" fill="none" stroke="#78e5ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="225" y="12" width="95" height="42" rx="9" fill="#0d1b29" stroke="#304459"/><text x="272" y="39" font-size="17" fill="#f2f6fb" text-anchor="middle">2, 2</text>
+<rect x="0" y="67" width="18" height="18" rx="4" fill="#78e5ca"/><path d="M4 76l4 4 6-8" fill="none" stroke="#09282a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="28" y="82" font-size="15" fill="#78e5ca">套用预设御魂</text>
+</g>
+<rect x="18" y="608" width="105" height="49" rx="15" fill="#26394b"/><text x="70.5" y="639" font-size="16" fill="#78e5ca" font-weight="700" text-anchor="middle">取消</text><rect x="135" y="608" width="235" height="49" rx="15" fill="#78e5ca"/><text x="252.5" y="639" font-size="16" fill="#09282a" font-weight="700" text-anchor="middle">开始刷绘卷</text>
+</g>
+<g transform="translate(812 0)">
+<rect x="0" y="0" width="388" height="676" rx="22" fill="#0a131e"/>
+<path d="M36 25L24 37l12 12M25 37h19" fill="none" stroke="#78e5ca" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><text x="59" y="45" font-size="24" fill="#f2f6fb" font-weight="700">任务结果</text>
+<rect x="18" y="75" width="352" height="100" rx="16" fill="#152434" stroke="#26394b"/>
+<text x="36" y="105" font-size="15" fill="#ffd395">模拟数据  ·  未执行游戏</text>
+<text x="36" y="135" font-size="21" fill="#78e5ca" font-weight="600">双号日常  ·  已完成</text>
+<text x="36" y="159" font-size="16" fill="#f2f6fb">魂土  ·  全队 3 / 3 轮</text>
+<rect x="18" y="189" width="352" height="402" rx="16" fill="#152434" stroke="#26394b"/>
+<text x="36" y="220" font-size="16" fill="#aac0d2" font-weight="600">执行项目</text><text x="193" y="220" font-size="16" fill="#78e5ca" font-weight="600" text-anchor="middle">本体</text><text x="305" y="220" font-size="16" fill="#78e5ca" font-weight="600" text-anchor="middle">分身</text>
+<path d="M34 235H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="258" font-size="16" fill="#f2f6fb">自动登录</text><text x="193" y="258" font-size="16" fill="#78e5ca" text-anchor="middle">已进庭院</text><text x="305" y="258" font-size="16" fill="#78e5ca" text-anchor="middle">已进庭院</text>
+<path d="M34 270H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="293" font-size="16" fill="#f2f6fb">庭院事务</text><text x="193" y="293" font-size="16" fill="#78e5ca" text-anchor="middle">已领奖</text><text x="305" y="293" font-size="16" fill="#aac0d2" text-anchor="middle">无待办</text>
+<path d="M34 305H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="328" font-size="16" fill="#f2f6fb">参战分工</text><text x="193" y="328" font-size="16" fill="#f2f6fb" text-anchor="middle">队长</text><text x="305" y="328" font-size="16" fill="#f2f6fb" text-anchor="middle">队员</text>
+<path d="M34 340H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="363" font-size="16" fill="#f2f6fb">队伍预设</text><text x="193" y="363" font-size="16" fill="#78e5ca" text-anchor="middle">已选队</text><text x="305" y="363" font-size="16" fill="#78e5ca" text-anchor="middle">已选队</text>
+<path d="M34 375H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="398" font-size="16" fill="#f2f6fb">换装结果</text><text x="193" y="398" font-size="16" fill="#78e5ca" text-anchor="middle">已在使用</text><text x="305" y="398" font-size="16" fill="#78e5ca" text-anchor="middle">换装成功</text>
+<path d="M34 410H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="433" font-size="16" fill="#f2f6fb">副本结算</text><text x="193" y="433" font-size="16" fill="#78e5ca" text-anchor="middle">3 / 3 轮</text><text x="305" y="433" font-size="16" fill="#78e5ca" text-anchor="middle">3 / 3 轮</text>
+<path d="M34 445H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="468" font-size="16" fill="#f2f6fb">御魂加成</text><text x="193" y="468" font-size="16" fill="#78e5ca" text-anchor="middle">确认已关</text><text x="305" y="468" font-size="16" fill="#78e5ca" text-anchor="middle">确认已关</text>
+<path d="M34 480H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="503" font-size="16" fill="#f2f6fb">花合战</text><text x="193" y="503" font-size="16" fill="#78e5ca" text-anchor="middle">宝箱已开</text><text x="305" y="503" font-size="16" fill="#78e5ca" text-anchor="middle">宝箱已开</text>
+<path d="M34 515H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="538" font-size="16" fill="#f2f6fb">返回庭院</text><text x="193" y="538" font-size="16" fill="#78e5ca" text-anchor="middle">已返回</text><text x="305" y="538" font-size="16" fill="#78e5ca" text-anchor="middle">已返回</text>
+<path d="M34 550H354" fill="none" stroke="#26394b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><text x="36" y="573" font-size="16" fill="#f2f6fb">关闭游戏</text><text x="193" y="573" font-size="16" fill="#78e5ca" text-anchor="middle">已关闭</text><text x="305" y="573" font-size="16" fill="#78e5ca" text-anchor="middle">已关闭</text>
+<rect x="18" y="608" width="352" height="49" rx="15" fill="#26394b"/><text x="194" y="639" font-size="16" fill="#78e5ca" font-weight="700" text-anchor="middle">返回真实记录</text>
+</g>
+</g>
+</svg>

@@ -10,6 +10,8 @@
 !/docs/
 /docs/*
 !/docs/single-player-plan.md
+!/docs/guide.md
+!/docs/preview.svg
 !/AndroidManifest.xml
 !/build.sh
 !/res/
