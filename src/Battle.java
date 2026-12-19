@@ -39,13 +39,14 @@ final class Battle {
    if(target<0||target>=targets.length)throw new IllegalArgumentException("副本目标无效");
    return entries[target];
   }
-  String[] choices(){
+  String[] choices(){return choices(true);}
+  String[] choices(boolean full){
    String[] labels=new String[targets.length];
    for(int i=0;i<targets.length;i++){
     labels[i]=targets[i].name;
     if(floorCount==0){
      int code=targets[i].codes[0];
-     labels[i]+=" · "+code+" 层"+(code==SOUL11?" · 悲鸣":"");
+     labels[i]+=full?" · "+code+" 层"+(code==SOUL11?" · 悲鸣":""):" "+code+"层";
     }
    }
    return labels;

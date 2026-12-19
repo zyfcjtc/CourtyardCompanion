@@ -354,12 +354,14 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
    HubArt scene=new HubArt(a,HubArt.LANDSCAPE,0);
    if(compact)scene.setAlpha(.38f);banner.addView(scene,-1,-1);
    LinearLayout info=col();info.setGravity(Gravity.CENTER_VERTICAL);
-   pad(info,compact?17:26,12);
-   info.addView(badge);info.addView(headline);gap(info,4);
-   hint.setMaxLines(2);info.addView(hint);
-   banner.addView(info,new FrameLayout.LayoutParams(-1,-1));
-   FrameLayout.LayoutParams ip=(FrameLayout.LayoutParams)info.getLayoutParams();ip.rightMargin=dp(compact?47:218);
-   content.addView(banner,-1,dp(compact?149:161));gap(content,14);
+   pad(info,compact?17:26,compact?9:12);
+   info.addView(badge);info.addView(headline);
+   if(!compact)gap(info,4);
+   info.addView(hint);
+   FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);
+   ip.rightMargin=dp(compact?42:218);banner.addView(info,ip);
+   banner.setMinimumHeight(dp(compact?94:161));
+   content.addView(banner,-1,-2);gap(content,compact?10:14);
    LinearLayout cards=compact?col():row();
    LinearLayout task=tile(),screens=tile();
    task.addView(heading("当前任务",1,MINT));shortLine(title);task.addView(title);
@@ -368,32 +370,43 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
    shortLine(screensTitle);shortLine(screensHint);
    screens.addView(screensTitle);screens.addView(screensHint);
    clickable(screens,Hub.this::preview);
-   if(compact){cards.addView(task,-1,-2);gap(cards,9);cards.addView(screens,-1,-2);}
+   if(compact){
+    pad(task,16,9);pad(screens,16,9);screens.setMinimumHeight(dp(48));
+    cards.addView(task,-1,-2);gap(cards,9);cards.addView(screens,-1,-2);
+   }
    else{cards.addView(task,flex());gap(cards,14);cards.addView(screens,flex());}
-   content.addView(cards);gap(content,14);
+   content.addView(cards);
    if(ui.hasOwner()&&(daily||shown!=null&&shown.issue==null)){
     options=settingsFor(shown==null?null:shown.plan);
-    content.addView(options.root);gap(content,12);
+    addCard(options.root);
    }else options=null;
+   if(compact)addCard(progress.body);
    LinearLayout note=tile(),line=row();line.addView(new HubArt(a,2,MUTED),dp(19),dp(19));gap(line,10);
+   if(compact){pad(note,16,9);note.setMinimumHeight(dp(48));}
    rec.setMaxLines(2);rec.setEllipsize(TextUtils.TruncateAt.END);
    line.addView(rec,flex());gap(line,10);line.addView(text("日志  ›",14,MINT));note.addView(line);
-   clickable(note,()->show(LOG));content.addView(note);gap(content,6);
-   gap(content,8);content.addView(progress.body);
+   clickable(note,()->show(LOG));addCard(note);
+   if(!compact)addCard(progress.body);
    actions.addView(first,flex());actions.addView(separator,dp(16),dp(12));actions.addView(second,flex());
+  }
+  void addCard(View card){
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+   lp.topMargin=dp(compact?9:14);content.addView(card,lp);
   }
   void update(){
    boolean linked=a.bridge!=null;
    set(chip,linked?"●   Shizuku 已连接":"○   连接 Shizuku");
    if(chip.getCurrentTextColor()!=(linked?MINT:GOLD))chip.setTextColor(linked?MINT:GOLD);
    set(badge,a.active?"●  会话运行中":"●  "+instanceLabel());set(headline,state());
-   set(hint,a.auto.busy()?(ui.wantsPanel()?"本次准备关屏运行，请保持助手全屏。":"沿用游戏当前区服和默认角色，可以切换应用。"):a.active?"打开「游戏预览」查看画面，或进入日志查看进度。":"虚拟屏独立运行，登录时可以切换到其他应用。");
+   set(hint,a.auto.busy()?(ui.wantsPanel()?"本次准备关屏运行，请保持助手全屏。":"沿用游戏当前区服和默认角色，可以切换应用。"):a.active?"打开「游戏预览」查看画面，或进入日志查看进度。":compact?"登录时可切换到其他应用":"虚拟屏独立运行，登录时可以切换到其他应用。");
    RunSteps route=ui.waiting();
    if(route==null&&a.bot!=null&&a.bot.running)route=a.bot.steps;
    set(title,route==null?taskName():route.name);
    set(config,route==null?detail():route.hasBattle?"本次最多 "+route.rounds+" 轮"+(route.minutes>0?" · 限时 "+route.minutes+" 分钟":""):"庭院事务一键完成");
    set(rec,latest);progress.update();
    boolean games=a.active&&!a.testing&&(a.slots[0].id>0||a.slots[1].id>0);
+   screensTitle.setVisibility(compact&&!a.active?View.GONE:View.VISIBLE);
+   screensHint.setVisibility(compact&&!a.active?View.GONE:View.VISIBLE);
    set(screensTitle,games?screenName(0):a.active?"查看游戏画面":instanceLabel());
    set(screensHint,games&&ui.hasPair()?screenName(1):a.active?"查看状态或独立触控":"手动启动、独立触控与帧率设置");
    Controls next=controls();

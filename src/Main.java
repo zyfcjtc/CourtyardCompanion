@@ -41,7 +41,6 @@ public class Main extends Activity implements ServiceConnection {
  volatile int limit=30,queue;
  volatile Tasks bot;
  boolean testing;
- TextView status;
  private RunSteps.Notice notice=RunSteps.Notice.IDLE;
  volatile boolean opening;
  private volatile int cancelledLaunch=-1;
@@ -130,7 +129,7 @@ public class Main extends Activity implements ServiceConnection {
   ui.post(()->{
    if(disposed)return;
    if(next!=null&&serial==queue)notice=next;
-   status.setText(s);
+   previewPanel.message(s,serial==queue?next:null);
    if(hub!=null)hub.record(s);
    if(visible&&hub!=null&&hub.tab==Hub.PREVIEW){
     if(active)previewPanel.updateControls();else updateMeter();
@@ -289,7 +288,7 @@ public class Main extends Activity implements ServiceConnection {
     layoutExtras(0);for(Slot s:slots){s.pad=null;s.panel.showScreen(false);}
     if(bridge!=null&&dashboard.current==null&&!dashboard.failed)dashboard.refresh(false);
    }
-  });if(!interrupted)note("全部画面已结束");});
+  });if(!interrupted)note("全部画面已结束",RunSteps.Notice.IDLE);});
  }
  // A successful daily may retire only the slots selected for this run.
  void finishGames(Tasks source,DailyFinish end,String message){
@@ -354,6 +353,7 @@ public class Main extends Activity implements ServiceConnection {
   if(!dashboard.canLaunch(mask,test)){note("无法确认所选实例，请在设置中重新检测");return;}
   dismissEnd();names.open(mask,test);notice=RunSteps.Notice.IDLE;
   opening=true;testing=test;active=true;int serial=++queue;layoutExtras(mask);
+  previewPanel.message(sessionTitle(false),null);
   for(Slot s:slots)if((mask&(1<<s.i))!=0)s.panel.showScreen(true);
   try{startForegroundService(new Intent(this,Keep.class));}
   catch(RuntimeException ex){

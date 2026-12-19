@@ -21,6 +21,8 @@ class BattleTest {
    check(spec.supportsTeam==(d!=1)&&spec.targetCount()==4);
    check(Battle.code(d,spec.defaultTarget,spec.defaultFloor)==defaults[d]);
    check(java.util.Arrays.equals(spec.choices(),choices[d]));
+   String[] compact=d==Battle.OROCHI?new String[]{"魂十 10层","魂土 11层","神罚 12层","虚无 13层"}:choices[d];
+   check(java.util.Arrays.equals(spec.choices(false),compact));
    check(spec.floorCount==floors[d]&&spec.floors().length==floors[d]);
    for(int i=0;i<spec.floorCount;i++)check(spec.floors()[i].equals((i+1)+" 层"));
    check(spec.mapKey.equals(d==0?"SOUL_MAP":"SC_MAP"+d));

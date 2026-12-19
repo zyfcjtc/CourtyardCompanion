@@ -37,7 +37,7 @@ final class Dashboard {
   a.getPreferences(0).edit().putBoolean(USE_CLONES,enabled).apply();
   revision++;
   assign(shown.withClones(enabled),prefs.getInt("preferred",-1));
-  a.note(enabled?"双号模式 · 本体和分身":"单人模式 · 仅使用本体");
+  a.note(enabled?"双号模式 · 本体和分身":"单人模式 · 仅使用本体",RunSteps.Notice.IDLE);
   return true;
  }
  private void changed(){
@@ -81,7 +81,7 @@ final class Dashboard {
   list=list.withClones(a.getPreferences(0).getBoolean(USE_CLONES,true));
   assign(list,prefs.getInt("preferred",-1));
   a.note(!list.installed?"未找到阴阳师本体，请安装后重新检测":
-    list.useClones?"本体可用    ·    可用分身 "+list.clones.length:"本体可用");
+    list.useClones?"本体可用    ·    可用分身 "+list.clones.length:"本体可用",RunSteps.Notice.IDLE);
   if(show)dialog();
  }
  private void assign(Instances list,int preferred){

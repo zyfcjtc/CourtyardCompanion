@@ -60,7 +60,13 @@ final class RunStepsTest {
    check(!state.home.isEmpty()&&!state.notification.isEmpty());
    check(state.title(true).equals(state.notification)&&state.title(false).equals(state.home));
    if(state!=RunSteps.Notice.COMPLETE)check(!state.notification.equals(RunSteps.Notice.COMPLETE.notification));
+   check(RunSteps.Notice.idlePreview(state,0,false)==null&&RunSteps.Notice.idlePreview(state,3,true)==null);
+   if(state==RunSteps.Notice.IDLE||state==RunSteps.Notice.LOGGED_IN||state==RunSteps.Notice.COMPLETE){
+    check("本体待机".equals(RunSteps.Notice.idlePreview(state,1,false)));
+    check("本体、分身均待机".equals(RunSteps.Notice.idlePreview(state,3,false)));
+   }else check(RunSteps.Notice.idlePreview(state,1,false)==null&&RunSteps.Notice.idlePreview(state,3,false)==null);
   }
+  check(RunSteps.Notice.idlePreview(null,3,false)==null);
  }
  public static void main(String[] args){
   displayStatus();

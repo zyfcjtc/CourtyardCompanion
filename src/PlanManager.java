@@ -111,10 +111,10 @@ final class PlanManager {
     }
    };
    base.setOrientation(LinearLayout.VERTICAL);
-   int p=dp(20);base.setPadding(p,dp(12),p,dp(14));base.setBackground(shape(BG,20));
+   int p=dp(14);base.setPadding(p,dp(10),p,dp(12));base.setBackground(shape(BG,20));
    TextView heading=tx(title,21,WHITE);heading.setAccessibilityHeading(true);base.addView(heading);
    if(!hint.isEmpty())base.addView(tx(hint,13,MUTED));
-   space(base,10);ScrollView sc=new ScrollView(a);sc.addView(body);
+   space(base,6);ScrollView sc=new ScrollView(a);sc.addView(body);
    base.addView(sc,new LinearLayout.LayoutParams(-1,-2,1));space(base,10);base.addView(footer);
    dialog.setContentView(base);dialog.setCanceledOnTouchOutside(false);
    dialog.setOnDismissListener(d->{if(visiblePage==this&&!dialog.isShowing())visiblePage=null;});
@@ -181,20 +181,24 @@ final class PlanManager {
   try{return RunPlan.parseMinutes(field.getText().toString());}
   catch(IllegalArgumentException bad){field.requestFocus();field.setError(bad.getMessage());return -1;}
  }
+ void fieldStyle(EditText v){
+  GradientDrawable focus=shape(SOFT,10);focus.setStroke(dp(1),GREEN);
+  StateListDrawable background=new StateListDrawable();
+  background.addState(new int[]{android.R.attr.state_focused},focus);
+  background.addState(new int[0],shape(SOFT,10));
+  v.setBackground(background);v.setPadding(dp(12),dp(7),dp(12),dp(7));v.setMinimumHeight(dp(48));
+ }
  LinearLayout field(TextView label,View v){
-  LinearLayout group=row(true);group.addView(label);
+  LinearLayout group=row(true);group.addView(label,-2,-2);
   if(v.getId()==View.NO_ID)v.setId(View.generateViewId());
   label.setLabelFor(v.getId());
-  if(v instanceof EditText){
-   GradientDrawable focus=shape(SOFT,10);focus.setStroke(dp(1),GREEN);
-   StateListDrawable background=new StateListDrawable();
-   background.addState(new int[]{android.R.attr.state_focused},focus);
-   background.addState(new int[0],shape(SOFT,10));
-   v.setBackground(background);v.setPadding(dp(12),dp(7),dp(12),dp(7));v.setMinimumHeight(dp(48));
-  }
+  if(v instanceof EditText)fieldStyle((EditText)v);
   group.addView(v,-1,-2);return group;
  }
- LinearLayout field(String label,View v){return field(tx(label,13,MUTED),v);}
+ TextView fieldLabel(String text){
+  TextView label=tx(text,13,MUTED);label.setPadding(0,dp(2),0,0);return label;
+ }
+ LinearLayout field(String label,View v){return field(fieldLabel(label),v);}
  // Optional settings are scoped to the visible selection, never written to a saved plan.
  final class Options {
   final LinearLayout root=panel(),body=row(true),screen=row(true);
@@ -356,11 +360,15 @@ final class PlanManager {
    return true;
   }
  }
- Spinner spinner(String[] labels,int initial){
+ // Keep the full choices in the menu even when the selected value is shorter.
+ Spinner spinner(String[] labels,int initial,String... selectedLabels){
   Spinner s=new Spinner(a);
   ArrayAdapter<String> values=new ArrayAdapter<String>(a,android.R.layout.simple_spinner_item,labels){
    @Override public View getView(int index,View recycled,ViewGroup parent){
     TextView label=(TextView)super.getView(index,recycled,parent);
+    if(selectedLabels.length!=0){
+     label.setText(selectedLabels[index]);label.setContentDescription(labels[index]);
+    }
     label.setTextSize(15);label.setTextColor(WHITE);label.setSingleLine(false);label.setEllipsize(null);
     return label;
    }
@@ -415,7 +423,7 @@ final class PlanManager {
   final LinearLayout[] targetFields=new LinearLayout[targets.length];
   final Participants[] participants=new Participants[targets.length];
   final Columns teams=new Columns(570);
-  final TextView runsLabel=tx("",13,MUTED),capLabel=tx("",13,MUTED),hint=tx("",13,MUTED);
+  final TextView runsLabel=fieldLabel(""),capLabel=fieldLabel(""),hint=tx("",13,MUTED);
   final LinearLayout[] floorFields=new LinearLayout[targets.length];
   final Spinner[] presets=new Spinner[2];final CheckBox[] wear=new CheckBox[2];
   final EditText[] positions=new EditText[2];
@@ -435,7 +443,7 @@ final class PlanManager {
   // Separate selectors per dungeon keep the team captain and solo accounts independent.
   final class Participants {
    static final int BOTH_ACCOUNTS=2;
-   final Columns controls=new Columns(275);
+   final Columns controls=new Columns(248);
    final LinearLayout leaderField,soloField,friendField,dailyBox=row(true);
    final Spinner kind,leader,solo;
    final EditText friend;
@@ -449,7 +457,8 @@ final class PlanManager {
     if(kind!=null)controls.addView(field("模式",kind));
     leader=spinner(Battle.SIDES,b!=null&&(mode==Battle.LOCAL||mode==Battle.FRIEND)?b.leader:0);
     int account=mode==Battle.BOTH?BOTH_ACCOUNTS:b!=null&&mode==Battle.SOLO?b.leader:0;
-    solo=spinner(paired?new String[]{Battle.SIDES[0],Battle.SIDES[1],"两个号各自单刷"}:new String[]{"本体"},account);
+    solo=paired?spinner(new String[]{"本体","分身","两个号各自单刷"},account,"本体","分身","各自单刷")
+      :spinner(new String[]{"本体"},account);
     leaderField=field("队长",leader);soloField=field("单刷账号",solo);
     controls.addView(leaderField);controls.addView(soloField);
     friend=input(b==null?"":b.friend,64);friend.setHint("仅供手动核对");friend.setHintTextColor(MUTED);
@@ -457,7 +466,7 @@ final class PlanManager {
     daily=allowDaily?toggle("庭院一键完成"):null;
     if(daily!=null){
      daily.setChecked(saved!=null&&saved.daily);
-     dailyBox.addView(daily,-1,-2);space(dailyBox,12);
+     dailyBox.addView(daily,-1,-2);space(dailyBox,8);
     }
    }
    void listen(){
@@ -508,7 +517,11 @@ final class PlanManager {
    fight=quick?null:toggle("刷副本");
    if(quick)dailyAccounts=null;
    else{
-    page.body.addView(field("方案名称",name));space(page.body,10);
+    TextView nameLabel=tx("方案名称",14,MUTED);
+    nameLabel.setPadding(0,0,dp(12),0);
+    LinearLayout nameField=field(nameLabel,name);
+    nameField.setOrientation(LinearLayout.HORIZONTAL);nameField.setGravity(Gravity.CENTER_VERTICAL);
+    page.body.addView(nameField);space(page.body,8);
     page.body.addView(dailyToggles);
     dailyConfigured=p!=null&&p.dailyOnly();
     fight.setChecked(!dailyConfigured);
@@ -541,16 +554,17 @@ final class PlanManager {
    battleCard.addView(battleBody);page.body.addView(battleCard);
    Columns form=new Columns(860,1.22f);
    LinearLayout settings=row(true),accounts=row(true);
-   Columns targetRow=new Columns(365),limits=new Columns(220);
+   Columns targetRow=new Columns(390,2f),targetPair=new Columns(248),limits=new Columns(220);
    dungeon=spinner(Battle.DUNGEONS,section);
-   targetRow.addView(field("副本",dungeon));
+   targetPair.addView(field("副本",dungeon));targetRow.addView(targetPair);
    // Each dungeon retains its last target while this dialog is open.
    for(int i=0;i<targets.length;i++){
     Battle.DungeonSpec spec=Battle.spec(i);
     boolean restore=setup!=null&&i==section;
     int selected=restore?Battle.target(setup.battle.level):spec.defaultTarget;
-    targets[i]=spinner(spec.choices(),selected);
-    targetFields[i]=field(spec.targetLabel,targets[i]);targetRow.addView(targetFields[i]);
+    String[] choices=spec.choices();
+    targets[i]=i==Battle.OROCHI?spinner(choices,selected,spec.choices(false)):spinner(choices,selected);
+    targetFields[i]=field(spec.targetLabel,targets[i]);targetPair.addView(targetFields[i]);
     if(spec.floorCount>0){
      int layer=restore?Battle.floor(setup.battle.level):spec.defaultFloor;
      floors[i]=spinner(spec.floors(),layer-1);
@@ -563,18 +577,18 @@ final class PlanManager {
     if(choice.daily!=null)dailyToggles.addView(choice.dailyBox);
     settings.addView(choice.controls);settings.addView(choice.friendField);
    }
-   settings.addView(hint);space(settings,8);
+   settings.addView(hint);
 
    runs=input(setup==null?"1":String.valueOf(setup.rounds),10);runs.setInputType(InputType.TYPE_CLASS_NUMBER);
    cap=timeField(setup==null?0:setup.minutes);
    limits.addView(field(runsLabel,runs));limits.addView(field(capLabel,cap));settings.addView(limits);
-   space(settings,4);settings.addView(tx("首轮开始计时，达到任一上限后不再开新局。",13,MUTED));
+   settings.addView(tx("从首轮计时，达到任一上限后不再开新局。",13,MUTED));
    LinearLayout rosterTitle=row(false);
    TextView rosterLabel=tx("阵容与御魂",14,MUTED);rosterLabel.setAccessibilityHeading(true);
    rosterTitle.addView(rosterLabel);space(rosterTitle,10);
    View rule=new View(a);rule.setBackgroundColor(SOFT);
    rosterTitle.addView(rule,new LinearLayout.LayoutParams(0,dp(1),1));
-   accounts.addView(rosterTitle);space(accounts,6);accounts.addView(teams);
+   accounts.addView(rosterTitle);space(accounts,4);accounts.addView(teams);
    form.addView(settings);form.addView(accounts);battleBody.addView(form);
 
    for(Spinner target:targets)changed(target,this::refresh);
@@ -638,13 +652,18 @@ final class PlanManager {
     presets[i]=null;wear[i]=null;positions[i]=null;if(!b.uses(i))continue;
     LinearLayout team=row(true);
     GradientDrawable surface=shape(0xff101e2e,11);surface.setStroke(dp(1),SOFT);
-    team.setBackground(surface);team.setPadding(dp(12),dp(10),dp(12),dp(8));
+    team.setBackground(surface);team.setPadding(dp(10),dp(2),dp(6),dp(2));
     teams.addView(team);
+    Columns selection=new Columns(228,.9f);selection.setGravity(Gravity.CENTER_VERTICAL);
+    team.addView(selection);
     LinearLayout heading=row(false);
-    heading.addView(tx(a.dashboard.name(i),16,WHITE),flex());space(heading,8);
+    TextView account=tx(a.dashboard.name(i),16,WHITE);
+    account.setSingleLine();account.setEllipsize(TextUtils.TruncateAt.END);
+    account.setTooltipText(account.getText());
+    heading.addView(account,flex());space(heading,8);
     TextView role=tx(role(b,i),13,roleColor(b,i));
     role.setBackground(shape(SOFT,8));role.setPadding(dp(9),dp(4),dp(9),dp(4));
-    heading.addView(role);team.addView(heading);
+    heading.addView(role);selection.addView(heading);
     if(a.slots[i].user<0){team.addView(tx("未检测到实例",14,RED));continue;}
     Draft draft=drafts.get(profile+"/"+i);
     boolean numbered=same&&original.numbered(i);
@@ -652,20 +671,23 @@ final class PlanManager {
     int initial=draft!=null?draft.selection:numbered||legacy?POSITION:0;
     String value=draft!=null?draft.position:numbered?original.tab[i]+"，"+original.number[i]:"";
     boolean swap=draft!=null?draft.swap:same&&original.swap[i];
-    Spinner selector=presets[i]=spinner(new String[]{"沿用当前阵容和御魂","按编号选择阵容"},initial);
-    team.addView(selector,-1,-2);
+    Spinner selector=presets[i]=spinner(new String[]{"沿用当前阵容和御魂","按编号选择阵容"},initial,"沿用当前","编号选队");
+    selection.addView(selector);
     LinearLayout entry=row(true);
     EditText position=positions[i]=input(value,32);
     position.setHint("例 1，1");position.setHintTextColor(MUTED);
     position.setContentDescription(Battle.SIDES[i]+"分组和队伍编号");
     position.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-    entry.addView(field(RunPlan.positionHint(),position));
-    entry.addView(tx(legacy?"旧方案请重新填写编号":"按游戏内顺序填写分组号和队伍号",13,legacy?GOLD:MUTED));
-    CheckBox gear=wear[i]=check("套用预设御魂",swap);gear.setMinHeight(dp(48));entry.addView(gear);
+    entry.addView(tx(RunPlan.positionHint()+"（按游戏内顺序）",13,MUTED));
+    Columns gearRow=new Columns(242,.8f);
+    fieldStyle(position);gearRow.addView(position);
+    CheckBox gear=wear[i]=check("套用预设御魂",swap);gearRow.addView(gear);
+    entry.addView(gearRow);
+    if(legacy)entry.addView(tx("旧方案请重新填写编号",13,GOLD));
     TextView transfer=tx("换装可能转移其他式神的御魂或契灵",13,GOLD);
     transfer.setVisibility(gear.isChecked()?View.VISIBLE:View.GONE);
     gear.setOnCheckedChangeListener((v,on)->transfer.setVisibility(on?View.VISIBLE:View.GONE));
-    entry.addView(transfer);team.addView(entry);
+    entry.addView(transfer);entry.setPadding(0,0,dp(4),dp(8));team.addView(entry);
     Runnable update=()->{
      boolean use=selector.getSelectedItemPosition()==POSITION;
      entry.setVisibility(use?View.VISIBLE:View.GONE);

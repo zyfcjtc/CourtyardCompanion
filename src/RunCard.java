@@ -22,6 +22,7 @@ final class RunCard {
  private String loginTime(){return "登录用时  "+RunSteps.time(a.auto.window.elapsed(SystemClock.elapsedRealtime()));}
  RunCard(Hub hub){
   h=hub;a=h.a;body=h.tile();rows=h.col();
+  if(h.compact)h.pad(body,16,9);
   LinearLayout line=h.row();
   title=h.text("执行进度",16,MINT);title.setTypeface(Typeface.DEFAULT_BOLD);
   duration=h.text("",14,MUTED);
@@ -58,11 +59,20 @@ final class RunCard {
  private void showLast(){
   if(showingLast&&!RunHistory.writeFailed())return;
   showingLast=true;cached=null;active=-1;
-  String last=RunHistory.summary(a);
-  if(last.isEmpty()){body.setVisibility(View.GONE);return;}
+  RunHistory.Snapshot state=RunHistory.read(a);
+  if(state==null){body.setVisibility(View.GONE);return;}
   body.setVisibility(View.VISIBLE);
   rows.removeAllViews();tags=points=labels=null;
-  set(title,"最近一次日常或刷绘卷");set(duration,"查看结果  ›");set(info,last);info.setVisibility(View.VISIBLE);
+  set(title,h.compact?"上次任务":"最近一次日常或刷绘卷");set(duration,"查看结果  ›");
+  RunJournal run=state.report.journal;
+  if(h.compact&&!state.failed&&run.successful()){
+   String summary=run.stamp()+"  ·  "+state.report.title()+"\n"+run.outcome(state.live);
+   if(run.limited())summary+="  ·  达到时限";
+   if(run.wrapped())summary+="  ·  手动收尾";
+   if(run.total>0)summary+="  ·  "+state.report.progress();
+   set(info,summary);
+  }else set(info,state.summary());
+  info.setVisibility(View.VISIBLE);
  }
  void update(){
   Tasks t=a.bot;

@@ -6,9 +6,11 @@
   <a href="#下载安装"><img alt="Android 12L 及以上，arm64-v8a" src="https://img.shields.io/badge/Android-12L%2B%20%C2%B7%20arm64-286085?logo=android&amp;logoColor=white"></a>
   <a href="./LICENSE"><img alt="GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-675b98"></a>
   <p>
-    <a href="https://github.com/zyfcjtc/CourtyardCompanion/releases/latest/download/CourtyardCompanion-full.apk"><strong>下载完整版 APK</strong></a>　·
-    <a href="./docs/guide.md">使用教程</a>　·
-    <a href="#常见问题">常见问题</a>　·
+    <a href="https://github.com/zyfcjtc/CourtyardCompanion/releases/latest/download/CourtyardCompanion-full.apk"><strong>下载完整版 APK</strong></a>
+  </p>
+  <p>
+    <a href="./docs/guide.md">使用教程</a> ·
+    <a href="#常见问题">常见问题</a> ·
     <a href="https://github.com/zyfcjtc/CourtyardCompanion/issues">反馈问题</a>
   </p>
   <p>如果庭院小助手对你有帮助，欢迎给项目点个 Star 🌟</p>
@@ -23,11 +25,14 @@
 - **后台运行**　游戏在独立虚拟屏中运行，切换到其他应用后仍可继续。打开预览即可分别触控，竖屏上下排列，横屏左右排列。
 - **任务结果**　按账号查看庭院事务、换装、战斗结算和花合战进度。只有确认 100 点宝箱已打开，花合战才算完成。
 
-| 副本 | 可选目标 | 单刷 | 双号自动组队 |
-| --- | --- | :---: | :---: |
-| 八岐大蛇 | 魂十、魂土（悲鸣）、神罚、虚无 | ✓ | ✓ |
-| 御灵 | 暗神龙、暗白藏主、暗黑豹、暗孔雀，各 1–3 层 | ✓ | — |
-| 觉醒材料 | 火、风、水、雷麒麟，各 1–10 层 | ✓ | ✓ |
+### 刷绘卷支持的副本
+
+- **八岐大蛇**（单刷、双号自动组队）<br>
+  魂十、魂土（悲鸣）、神罚、虚无。
+- **御灵**（仅单刷）<br>
+  暗神龙、暗白藏主、暗黑豹、暗孔雀，各 1–3 层。
+- **觉醒材料**（单刷、双号自动组队）<br>
+  火、风、水、雷麒麟，各 1–10 层。
 
 双号自动组队需要两个角色互为游戏好友。选择「组队 · 好友」时，邀请其他玩家和确认开战都需要手动操作。各副本的[实测范围](./docs/guide.md#验证范围)有所不同。
 

@@ -20,6 +20,11 @@ final class RunSteps {
   final String home,notification;
   Notice(String home,String notification){this.home=home;this.notification=notification;}
   String title(boolean notify){return notify?notification:home;}
+  // Only replace routine messages. Keep connection, action and failure details visible.
+  static String idlePreview(Notice last,int mask,boolean writeFailed){
+   if(writeFailed||last!=IDLE&&last!=LOGGED_IN&&last!=COMPLETE)return null;
+   return mask==3?"本体、分身均待机":mask==1?"本体待机":null;
+  }
  }
  enum Stage {
   LOGIN("进入庭院","正在自动登录"), NAMES("核对双号昵称","正在核对双号昵称"),

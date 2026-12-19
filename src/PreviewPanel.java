@@ -17,6 +17,8 @@ final class PreviewPanel extends LinearLayout {
  final LinearLayout extras;
  private final Control rate,current,test,end;
  private final TextView title;
+ final TextView status;
+ private RunSteps.Notice messageType=RunSteps.Notice.IDLE;
  private final LinearLayout actions;
  private int lastWidth=-1,lastHeight=-1;
 
@@ -35,9 +37,9 @@ final class PreviewPanel extends LinearLayout {
   rate=new Control("上限 "+a.limit+" FPS",HubArt.RATE,0xff173238,MINT,this::nextRate);
   head.addView(rate,-2,dp(48));
 
-  a.status=ui.tx("等待 Shizuku…",14,MUTED);
-  a.status.setMaxLines(2);a.status.setEllipsize(TextUtils.TruncateAt.END);
-  addView(a.status,band(6,8));
+  status=ui.tx("等待 Shizuku…",14,MUTED);
+  status.setMaxLines(2);status.setEllipsize(TextUtils.TruncateAt.END);
+  addView(status,band(6,8));
 
   pair=ui.row(false);extras=ui.row(false);
   addView(pair,new LayoutParams(-1,0,1));addView(extras,new LayoutParams(-1,0,1));
@@ -102,12 +104,22 @@ final class PreviewPanel extends LinearLayout {
   }
   super.onMeasure(widthSpec,heightSpec);
  }
+ void message(String text,RunSteps.Notice type){
+  // Untyped messages can be startup errors. Never inherit an earlier success.
+  messageType=type;set(status,text);
+ }
  void updateControls(){
-  boolean paired=ui.hasPair();
+  int mask=ui.taskMask();
+  boolean paired=mask==3;
   a.slots[1].panel.setVisibility(paired?VISIBLE:GONE);
   String endLabel=paired?"全部结束":"结束预览";
   if(!endLabel.contentEquals(end.caption.getText()))end.setText(endLabel);
   Hub.Controls mode=a.hub.controls();
+  if(mode==Hub.Controls.IDLE&&mask!=0&&!a.panelRun.running()){
+   android.os.IBinder service=a.bridge;
+   String hint=RunSteps.Notice.idlePreview(messageType,mask,RunHistory.writeFailed());
+   if(hint!=null&&service!=null&&service.isBinderAlive())set(status,hint);
+  }
   boolean running=mode==Hub.Controls.RUNNING||mode==Hub.Controls.MANUAL;
   current.setVisibility(running?VISIBLE:GONE);
   if(running){
@@ -115,7 +127,7 @@ final class PreviewPanel extends LinearLayout {
    if(!label.contentEquals(current.caption.getText()))current.setText(label);
   }
   test.setVisibility(mode==Hub.Controls.IDLE?VISIBLE:GONE);
-  test.setEnabled(ui.hasOwner()&&!ui.blocked());
+  test.setEnabled(mask!=0&&!ui.blocked());
   end.setEnabled((a.active||a.opening)&&!a.closing&&!a.retiring);
  }
 
