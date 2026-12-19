@@ -11,7 +11,7 @@
 /docs/*
 !/docs/single-player-plan.md
 !/docs/guide.md
-!/docs/preview.svg
+!/docs/preview-home.svg
 !/docs/preview-scrolls.svg
 !/docs/preview-results.svg
 !/AndroidManifest.xml

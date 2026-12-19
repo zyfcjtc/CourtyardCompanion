@@ -42,7 +42,7 @@
 手机竖屏时，首页的「上次任务」在日志上方。「新建方案」和「刷绘卷」按账号列出阵容，角色名显示不全时可长按查看。放大系统字号后，部分选项会换行，向下滑动即可查看。
 
 <p align="center">
-  <a href="./docs/preview.svg"><img width="250" src="./docs/preview.svg" alt="首页示例，双号日常方案已就绪，可查看上次任务结果"></a>
+  <a href="./docs/preview-home.svg"><img width="250" src="./docs/preview-home.svg" alt="首页示例，双号日常方案已就绪，可查看上次任务结果"></a>
   <a href="./docs/preview-scrolls.svg"><img width="250" src="./docs/preview-scrolls.svg" alt="刷绘卷示例，本体带分身刷三轮魂土，按账号选择阵容与御魂"></a>
   <a href="./docs/preview-results.svg"><img width="250" src="./docs/preview-results.svg" alt="任务结果示例，按本体和分身对照换装、结算和花合战奖励"></a>
 </p>
