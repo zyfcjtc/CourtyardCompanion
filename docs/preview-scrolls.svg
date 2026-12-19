@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="388" height="776" viewBox="0 0 388 776" role="img" aria-labelledby="title desc">
+  <title id="title">刷绘卷 · 庭院小助手</title>
+  <desc id="desc">双号组队挑战三轮魂土，本体当队长。两个账号分别选择第 2 组第 2 队并套用预设御魂。所有内容均为模拟数据。</desc>
+  <style>
+    text { font: 16px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #f2f6fb }
+    .title { font-size: 23px; font-weight: 700 }
+    .name { font-size: 20px; font-weight: 600 }
+    .small { font-size: 14px }
+    .muted { fill: #adc0d5 }
+    .mint { fill: #78e5ca }
+    .gold { fill: #ffd395 }
+    .center { text-anchor: middle }
+    .bold { font-weight: 600 }
+    .card { fill: #152434; stroke: #26394b }
+    .action { font-weight: 600; text-anchor: middle; fill: #09282a }
+  </style>
+  <rect width="388" height="776" rx="22" fill="#0a131e"/>
+  <rect width="388" height="776" rx="22" fill="#0d1724"/>
+  <text x="21" y="45" class="title">刷绘卷</text>
+  <rect x="18" y="65" width="352" height="627" rx="16" fill="#172638"/>
+  <g>
+    <text x="34" y="94" class="muted small">副本</text>
+    <text x="40" y="128">八岐大蛇</text>
+    <path d="M160 119h12l-6 7Z" fill="#adc0d5"/>
+    <text x="204" y="94" class="muted small">层数</text>
+    <text x="210" y="128">魂土 11层</text>
+    <path d="M330 119h12l-6 7Z" fill="#adc0d5"/>
+    <text x="34" y="163" class="muted small">模式</text>
+    <text x="40" y="197">组队 · 双号</text>
+    <path d="M160 188h12l-6 7Z" fill="#adc0d5"/>
+    <text x="204" y="163" class="muted small">队长</text>
+    <text x="210" y="197">本体</text>
+    <path d="M330 188h12l-6 7Z" fill="#adc0d5"/>
+  </g>
+  <text x="34" y="230" class="small muted">本体按昵称邀请分身。</text>
+  <text x="34" y="260" class="small muted">最多轮数</text>
+  <text x="204" y="260" class="small muted">限时（分钟）</text>
+  <rect x="34" y="271" width="151" height="43" rx="10" fill="#22364b"/>
+  <rect x="204" y="271" width="150" height="43" rx="10" fill="#22364b"/>
+  <text x="48" y="299">3</text>
+  <text x="218" y="299" class="muted">不限</text>
+  <text x="34" y="338" class="small muted">从首轮计时，达到任一上限后不再开新局。</text>
+  <text x="34" y="370" class="muted">阵容与御魂</text>
+  <path d="M126 364H354" stroke="#314556"/>
+  <g transform="translate(34 383)">
+    <rect width="320" height="143" rx="12" fill="#101e2e" stroke="#26394b"/>
+    <text x="13" y="31" class="bold">本体</text>
+    <rect x="85" y="11" width="52" height="28" rx="8" fill="#22364b"/>
+    <text x="111" y="30" class="small center gold">队长</text>
+    <text x="169" y="31">编号选队</text>
+    <path d="M285 22h12l-6 7Z" fill="#adc0d5"/>
+    <text x="13" y="57" class="small muted">分组 1–6，队伍 1–7（按游戏内顺序）</text>
+    <rect x="13" y="66" width="125" height="40" rx="9" fill="#22364b"/>
+    <text x="28" y="92">2，2</text>
+    <rect x="159" y="77" width="18" height="18" rx="3" fill="#78e5ca"/>
+    <path d="M162 86l4 4 8-9" fill="none" stroke="#09282a" stroke-width="2.3"/>
+    <text x="185" y="92">套用预设御魂</text>
+    <text x="13" y="130" class="small gold">换装可能转移其他式神的御魂或契灵</text>
+  </g>
+  <g transform="translate(34 534)">
+    <rect width="320" height="143" rx="12" fill="#101e2e" stroke="#26394b"/>
+    <text x="13" y="31" class="bold">分身</text>
+    <rect x="85" y="11" width="52" height="28" rx="8" fill="#22364b"/>
+    <text x="111" y="30" class="small center mint">队员</text>
+    <text x="169" y="31">编号选队</text>
+    <path d="M285 22h12l-6 7Z" fill="#adc0d5"/>
+    <text x="13" y="57" class="small muted">分组 1–6，队伍 1–7（按游戏内顺序）</text>
+    <rect x="13" y="66" width="125" height="40" rx="9" fill="#22364b"/>
+    <text x="28" y="92">2，2</text>
+    <rect x="159" y="77" width="18" height="18" rx="3" fill="#78e5ca"/>
+    <path d="M162 86l4 4 8-9" fill="none" stroke="#09282a" stroke-width="2.3"/>
+    <text x="185" y="92">套用预设御魂</text>
+    <text x="13" y="130" class="small gold">换装可能转移其他式神的御魂或契灵</text>
+  </g>
+  <rect x="18" y="707" width="132" height="50" rx="12" fill="#22364b"/>
+  <text x="84" y="738" class="center bold">取消</text>
+  <rect x="161" y="707" width="209" height="50" rx="12" fill="#78e5ca"/>
+  <text x="265" y="738" class="action">开始刷绘卷</text>
+</svg>
