@@ -35,7 +35,7 @@ public class Bridge extends Binder implements DailyGameStop.Session {
  int create(int i,Surface s)throws Exception{
   if(Looper.myLooper()==null)Looper.prepare();
   int flags=1|2|8|64|128|256|1024|2048|4096|8192|16384|32768|65536;
-  screens[i]=manager().createVirtualDisplay("DualLab-"+i,1280,720,240,s,flags);
+  screens[i]=manager().createVirtualDisplay(Main.TAG+"-"+i,1280,720,240,s,flags);
   return screens[i].getDisplay().getDisplayId();
  }
  private static final boolean DIRECT_INPUT=BridgeCommand.forwards(
@@ -159,7 +159,7 @@ public class Bridge extends Binder implements DailyGameStop.Session {
     }
    }else release(i);
    out.writeNoException();out.writeString(result);
-  }catch(Throwable e){android.util.Log.e("DualLab","bridge",e);out.writeException(new IllegalStateException(e.toString()));}
+  }catch(Throwable e){android.util.Log.e(Main.TAG,"bridge",e);out.writeException(new IllegalStateException(e.toString()));}
   finally{Binder.restoreCallingIdentity(ident);}
   return true;
  }

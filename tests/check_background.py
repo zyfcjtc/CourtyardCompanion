@@ -1,11 +1,11 @@
-"""Check an isolated DualLab log of the two-instance background login smoke test."""
+"""Check an isolated Courtyard Companion log of the two-instance background login smoke test."""
 import re
 import sys
 from pathlib import Path
 
 
 def verify(log):
-    lines = [m[1].strip() for m in re.finditer(r"DualLab\s*(?:\(\s*\d+\))?:\s+([^\n]+)", log)]
+    lines = [m[1].strip() for m in re.finditer(r"\b(?:CourtyardCompanion|DualLab)\s*(?:\(\s*\d+\))?:\s+([^\n]+)", log)]
     steps = [s for s in lines if s.startswith("entry ")]
     if steps[:2] != ["entry start bg=false", "entry hidden bg=true"] or steps[-1] != "entry complete bg=true":
         raise ValueError("Expected one foreground start, background transition and background completion")

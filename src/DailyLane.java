@@ -38,7 +38,7 @@ final class DailyLane {
    case STOP:task.stop(who+" · 未确认庭院事务结果，已停止");return;
    case FINISHED:
     go(DONE);
-    Log.i("DualLab",who+" "+yard.summary()+" 已回庭院");
+    Log.i(Main.TAG,who+" "+yard.summary()+" 已回庭院");
     task.yardFinished(now);
   }
  }

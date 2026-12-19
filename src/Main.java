@@ -10,6 +10,7 @@ import android.util.Log;
 import rikka.shizuku.Shizuku;
 import java.util.concurrent.*;
 public class Main extends Activity implements ServiceConnection {
+ static final String TAG="CourtyardCompanion";
  final ExecutorService work=Executors.newSingleThreadExecutor();
  final LiveNames names=new LiveNames(this);
  final Frames frames=new Frames(this);
@@ -164,7 +165,7 @@ public class Main extends Activity implements ServiceConnection {
    q.readException();
    String response=q.readString();
    if((op==3||op==5)&&("sent".equals(response)||"".equals(response)))
-    Log.i("DualLab","input op="+op+" us="+((System.nanoTime()-started)/1000));
+    Log.i(Main.TAG,"input op="+op+" us="+((System.nanoTime()-started)/1000));
    return response;
   }finally{p.recycle();q.recycle();}
  }
@@ -313,7 +314,7 @@ public class Main extends Activity implements ServiceConnection {
       for(int i=0;i<2;i++)if((mask&(1<<i))!=0)slots[i].close();
      }
     }
-   }catch(Exception ex){Log.w("DualLab","daily shutdown failed",ex);}
+   }catch(Exception ex){Log.w(Main.TAG,"daily shutdown failed",ex);}
    int mask=stopped;
    ui.post(()->{
     retiring=false;
@@ -325,7 +326,7 @@ public class Main extends Activity implements ServiceConnection {
     if(source.generation==end.generation&&source.running){
      String outcome=mask==3?"已关闭本体和分身":mask==1?(ownerOnly?"已关闭本体":"已关闭本体，分身待核对"):
        mask==2?"已关闭分身，本体待核对":"未确认关闭，请检查 Shizuku 和实例状态";
-     Log.i("DualLab","daily shutdown mask="+mask+" "+outcome);
+     Log.i(Main.TAG,"daily shutdown mask="+mask+" "+outcome);
      source.finishShutdown(message+" · "+outcome,mask);
      source.prep=null;source.pair=null;source.gate=null;
     }
@@ -477,7 +478,7 @@ public class Main extends Activity implements ServiceConnection {
   dismissEnd();visible=false;ui.removeCallbacks(meter);auto.onHidden();if(login.busy())login.cancel();
   if(bot!=null)bot.onHidden();
   frames.releaseIfIdle();
-  if(active){Keep.update(this);Log.i("DualLab","console background · login="+auto.busy());}
+  if(active){Keep.update(this);Log.i(Main.TAG,"console background · login="+auto.busy());}
   super.onStop();
  }
  @Override public void onWindowFocusChanged(boolean focused){

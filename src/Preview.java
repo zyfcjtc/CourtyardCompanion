@@ -129,7 +129,7 @@ final class Preview {
  void recheckEntry(){
   if(texture==null||received==0||pending)return;
   try{owner.frames.sample(this,SystemClock.elapsedRealtime(),true);}
-  catch(RuntimeException problem){android.util.Log.e("DualLab","entry preview",problem);}
+  catch(RuntimeException problem){android.util.Log.e(Main.TAG,"entry preview",problem);}
  }
  void readSample(ByteBuffer frame){
   gl.draw(gl.off,id[0],texture);
@@ -161,12 +161,12 @@ final class Preview {
    next=Math.max(next+interval,now+interval/2);
    if(show)present();
    if(scanning||owner.names.needs(slot,now/1000000))owner.frames.sample(this,now/1000000,false);
-  }catch(RuntimeException e){android.util.Log.e("DualLab","render",e);window(null);}
+  }catch(RuntimeException e){android.util.Log.e(Main.TAG,"render",e);window(null);}
  }
  void close(){
   h.removeCallbacks(pump);pending=false;
   if(texture!=null){
-   try{window(null);}catch(RuntimeException stale){android.util.Log.w("DualLab","release window",stale);}
+   try{window(null);}catch(RuntimeException stale){android.util.Log.w(Main.TAG,"release window",stale);}
    texture.setOnFrameAvailableListener(null);
    if(source!=null)source.release();
    texture.release();texture=null;

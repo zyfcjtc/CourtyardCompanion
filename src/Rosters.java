@@ -102,7 +102,7 @@ final class Rosters {
    }
    if(now-observedAt<150)return false;
    center=page.target;
-   Log.i("DualLab","prep side="+i+" tab="+tab+" number="+number+" center="+center+" verified");
+   Log.i(Main.TAG,"prep side="+i+" tab="+tab+" number="+number+" center="+center+" verified");
    return true;
   }
   pending=-1;

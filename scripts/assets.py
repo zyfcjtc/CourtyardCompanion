@@ -119,7 +119,7 @@ def custom_assets(folder):
 
 
 def collect():
-    directory = os.environ.get("DUAL_ASSETS")
+    directory = os.environ.get("CC_ASSETS") or os.environ.get("DUAL_ASSETS")
     if directory and Path(directory).resolve() != ASSETS.resolve():
         return custom_assets(Path(directory))
     if LOCK.exists() or (ASSETS / "templates.txt").exists():

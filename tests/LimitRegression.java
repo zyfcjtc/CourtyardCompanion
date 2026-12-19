@@ -1153,6 +1153,7 @@ class IBinder {
  }
 }
 class Main implements SharedPreferences,SharedPreferences.Editor {
+ static final String TAG="CourtyardCompanion";
  final Tasks bot=new Tasks(this);
  final Vision screen=new Vision();
  final IBinder bridge=new IBinder();

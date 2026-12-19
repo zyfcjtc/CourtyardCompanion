@@ -53,7 +53,7 @@ final class PanelLease {
 
  private void reset(){
   try{Bridge.run("/system/bin/cmd","display","power-reset","0");}
-  catch(Exception ex){android.util.Log.w("DualLab","Panel reset not confirmed");}
+  catch(Exception ex){android.util.Log.w(Main.TAG,"Panel reset not confirmed");}
  }
  void release(){
   Process child=guard;if(child==null)return;

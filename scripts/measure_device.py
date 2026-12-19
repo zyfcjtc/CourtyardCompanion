@@ -12,6 +12,7 @@ import subprocess
 import time
 
 
+# Accept the original 0.1.0 tag/display names as well as the current ones.
 # Reduce on the device. Only counters and numeric timing entries cross ADB.
 SAMPLE = r"""
 echo epoch $(date +%s.%N)
@@ -30,12 +31,12 @@ fi
 dumpsys battery | sed -nE '
   s/^[[:space:]]*(level|scale|temperature|Charge counter):[[:space:]]*(-?[0-9]+)$/\1 \2/p
   s/^[[:space:]]*(AC|USB|Wireless|Dock) powered:[[:space:]]*(true|false)$/power \2/p'
-dumpsys display | sed -nE 's/.*DisplayDeviceInfo[{]"DualLab-([01])".*renderFrameRate ([0-9.]+).*/display\1 \2/p'
+dumpsys display | sed -nE 's/.*DisplayDeviceInfo[{]"(CourtyardCompanion|DualLab)-([01])".*renderFrameRate ([0-9.]+).*/display\2 \3/p'
 """
 TIMING = r"""
 if [ -n "$pid" ]; then
-  logcat -d -b main --pid="$pid" -v epoch -v usec -T START_TIME -e '^(input op=[35]|ocr) us=[0-9]+$' -s DualLab:I |
-    sed -nE 's/^[[:space:]]*([0-9]+\.[0-9]+)[[:space:]].* I +DualLab *: *(input op=[35]|ocr) us=([0-9]+)$/time \1 \2 \3/p'
+  logcat -d -b main --pid="$pid" -v epoch -v usec -T START_TIME -e '^(input op=[35]|ocr) us=[0-9]+$' -s CourtyardCompanion:I DualLab:I |
+    sed -nE 's/^[[:space:]]*([0-9]+\.[0-9]+)[[:space:]].* I +(CourtyardCompanion|DualLab) *: *(input op=[35]|ocr) us=([0-9]+)$/time \1 \3 \4/p'
 fi
 """
 

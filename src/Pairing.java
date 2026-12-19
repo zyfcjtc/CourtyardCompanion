@@ -48,7 +48,7 @@ final class Pairing {
   if(!current()||roles[0].text.equals(roles[1].text)||roles[0].glyph.sameYard(roles[1].glyph)){
    stop("两个角色昵称无法区分或实例已变化，未发邀请");return false;
   }
-  Log.i("DualLab","fresh yard names confirmed");
+  Log.i(Main.TAG,"fresh yard names confirmed");
   return true;
  }
  boolean current(){
@@ -129,7 +129,7 @@ final class Pairing {
   Point circle=new Point(label.x-66,label.y+57);
   int state=read(circle,25,25,checkPixels)?Renewal.circle(checkPixels):Renewal.UNKNOWN;
   if(state==Renewal.CHECKED){
-   if(!inviteChecked)Log.i("DualLab","default invite checked");
+   if(!inviteChecked)Log.i(Main.TAG,"default invite checked");
    inviteChecked=true;return true;
   }
   if(!toggled&&state==Renewal.EMPTY){

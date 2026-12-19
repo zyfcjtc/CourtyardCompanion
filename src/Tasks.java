@@ -140,7 +140,7 @@ final class Tasks {
     generationFrame++;manual=false;
     a.note("正在检查庭院");
     watchdog(token);
-   }catch(Throwable t){if(token==generation)stop("识别库加载失败 "+t);Log.e("DualLab","init",t);}
+   }catch(Throwable t){if(token==generation)stop("识别库加载失败 "+t);Log.e(Main.TAG,"init",t);}
   });
  }
  void watchdog(int token){
@@ -192,7 +192,7 @@ final class Tasks {
   for(Lane side:lanes)if(plan.uses(side.id)&&!side.evidence.settled())return;
   if(!checkpoint(RunJournal.Event.SETTLED,round+1))return;
   results=round+1;advanced(SystemClock.elapsedRealtime());
-  Log.i("DualLab","result round="+results+"/"+total);
+  Log.i(Main.TAG,"result round="+results+"/"+total);
   a.note(progress()+" · 正在处理战后画面");
  }
  boolean observed(int side,RunReport.Fact fact){
@@ -327,7 +327,7 @@ final class Tasks {
    if(phase==PREP)prep.handle(side,now);
    else lanes[side].step(now);
   }catch(Throwable e){
-   Log.e("DualLab","task",e);
+   Log.e(Main.TAG,"task",e);
    String reason=e.getMessage();
    if(token==generation)stop("识别异常，已停止 · "+(reason==null||reason.isEmpty()?e.getClass().getSimpleName():reason));
   }
@@ -416,7 +416,7 @@ final class Tasks {
    // Never replay an invitation, a renewal or a command with unknown delivery.
    if("stale".equals(sent)&&pair!=null&&id==pair.member&&pair.retryFirst(limit))return false;
    if(!"sent".equals(sent)){stop("邀请指令未确认，请核对当前队伍");return false;}
-   Log.i("DualLab",who+" "+key);after=SystemClock.elapsedRealtime()+1000;
+   Log.i(Main.TAG,who+" "+key);after=SystemClock.elapsedRealtime()+1000;
    return true;
   }
   boolean click(String key)throws Exception{
@@ -430,7 +430,7 @@ final class Tasks {
    if(++taps>3){stop(who+" · 同一操作未生效，请检查弹窗或验证 · "+progress());return false;}
    // A touch refused by the last check was not sent: neither count it nor wait for its effect.
    if(!input(id,()->controls(id),x,y)){taps--;return false;}
-   Log.i("DualLab",who+" "+key);
+   Log.i(Main.TAG,who+" "+key);
    after=SystemClock.elapsedRealtime()+1000;
    return true;
   }
@@ -493,7 +493,7 @@ final class Tasks {
      return;
     }
     if(frameToken!=generation||!running)return;
-    Log.i("DualLab",who+" 花合战 progress="+end.progress(id)+" opened="+end.chestOpened(id));
+    Log.i(Main.TAG,who+" 花合战 progress="+end.progress(id)+" opened="+end.chestOpened(id));
     if(!fresh()||!current(end)||SystemClock.elapsedRealtime()>=deadline){
      stop("已记录花合战，返回画面已过期，保留游戏");return;
     }
@@ -528,7 +528,7 @@ final class Tasks {
    }
    stable=clear?stable+1:0;
    gate.observe(id,now,stable>=2,true);
-   if(now-endedAt>3800&&gate.together(now)){Log.i("DualLab","both left room");completeDaily(finished(),now);}
+   if(now-endedAt>3800&&gate.together(now)){Log.i(Main.TAG,"both left room");completeDaily(finished(),now);}
    else if(now-endedAt>12000)stop(finished()+" · 未确认离队，请检查房间倒计时");
   }
   String reason(){return timedOut?"达到时限":timer.wrapRequested()?"手动收尾":"";}
@@ -539,11 +539,11 @@ final class Tasks {
    if(round<total){
     if(timer.wrapRequested()){
      if(!checkpoint(reserved?RunJournal.Event.WRAP_BEFORE_TAP:RunJournal.Event.WRAP_UP,round))return;
-     Log.i("DualLab","wrap returned="+round+" planned="+total);
+     Log.i(Main.TAG,"wrap returned="+round+" planned="+total);
     }else{
      if(!timer.expired(now)||!checkpoint(reserved?RunJournal.Event.LIMIT_BEFORE_TAP:RunJournal.Event.LIMIT,round))return;
      timedOut=true;
-     Log.i("DualLab","limit returned="+round+" planned="+total+" beforeTap="+reserved);
+     Log.i(Main.TAG,"limit returned="+round+" planned="+total+" beforeTap="+reserved);
     }
    }
    allowMember=false;
@@ -576,7 +576,7 @@ final class Tasks {
    if(frameToken!=generation||!running)return false;
    if("expired".equals(reply)||"wrapped".equals(reply)){endRounds(SystemClock.elapsedRealtime(),true);return false;}
    if(!"sent".equals(reply)){stop("未能确认挑战指令，已停止");return false;}
-   Log.i("DualLab",who+" "+key);
+   Log.i(Main.TAG,who+" "+key);
    after=SystemClock.elapsedRealtime()+1000;
    return true;
   }
@@ -628,7 +628,7 @@ final class Tasks {
     if("sent".equals(reply)){
      if(!observed(id,RunReport.Fact.SOLO_STARTED))return;
      soloStarted=true;stable=0;
-     Log.i("DualLab","solo side="+id+" start round="+(round+1)+"/"+total);
+     Log.i(Main.TAG,"solo side="+id+" start round="+(round+1)+"/"+total);
      phase=FIGHT;challengeSent(SystemClock.elapsedRealtime());
      after=challengeAt+1000;
      if(first)stage(challengeAt,240000,270000);else advanced(challengeAt);
@@ -645,7 +645,7 @@ final class Tasks {
   void soloBack(Lane other){
    if(!observed(id,RunReport.Fact.SOLO_RETURNED))return;
    soloReturned=true;
-   Log.i("DualLab","solo side="+id+" returned round="+(round+1)+"/"+total);
+   Log.i(Main.TAG,"solo side="+id+" returned round="+(round+1)+"/"+total);
    long now=SystemClock.elapsedRealtime();
    if(!other.soloReturned){
     if(!other.soloStarted&&timer.closed(now))stopPartial();
@@ -833,7 +833,7 @@ final class Tasks {
     gate.observe(id,now,stable>=2,false);
     boolean ok=in&&(solo?challenge!=null&&v.has(challenge):v.fireEnabled());
     if(mayStart()&&gate.canStart(id,now,ok,vacant,layer)&&fire(challenge,ok,vacant,layer)){
-     Log.i("DualLab","start round="+(round+1)+"/"+total+" private="+!solo+" native="+nativeReturn);
+     Log.i(Main.TAG,"start round="+(round+1)+"/"+total+" private="+!solo+" native="+nativeReturn);
      long sentAt=SystemClock.elapsedRealtime();
      allowMember=false;phase=FIGHT;stage(sentAt,240000,270000);generationFrame++;gate.reset(sentAt);
      if(pair!=null)pair.resetRoom();
@@ -870,7 +870,7 @@ final class Tasks {
     if(gate.takeCompleted(now)){
      if(!checkpoint(RunJournal.Event.RETURNED,round+1))return;
      round++;results=round;
-     Log.i("DualLab","complete round="+round+"/"+total);
+     Log.i(Main.TAG,"complete round="+round+"/"+total);
      long returnedAt=SystemClock.elapsedRealtime();
      if(round>=total||timer.closed(returnedAt)){endRounds(returnedAt,false);return;}
      phase=ROOM;deadline=now+60000;generationFrame++;gate.reset(now);
@@ -913,7 +913,7 @@ final class Tasks {
        formationTries--;return;
       }
       formationSlides++;formationMisses=0;after=SystemClock.elapsedRealtime()+1050;
-      Log.i("DualLab","formation side="+id+" slide="+direction);
+      Log.i(Main.TAG,"formation side="+id+" slide="+direction);
      }else if(++formationMisses>=4)stop(who+" · 阵容未匹配，请在游戏倒计时结束前手动核对");
      else after=SystemClock.elapsedRealtime()+260;
      return;
@@ -923,7 +923,7 @@ final class Tasks {
     if(!v.battleSelected(pos)){tap("选择对应阵容",410,pos+35);return;}
     if(!deployed&&click(v.has("FORMATION")?"FORMATION":"PRESET_ENSURE")){
      deployed=true;
-     Log.i("DualLab","formation side="+id+" deployed tab="+(group+1)+" number="+prep.numbers[id]);
+     Log.i(Main.TAG,"formation side="+id+" deployed tab="+(group+1)+" number="+prep.numbers[id]);
     }
     return;
    }

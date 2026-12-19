@@ -22,7 +22,7 @@ bash tests/run.sh
 bash build.sh
 ```
 
-构建脚本从校验过的 AAR 重新提取 Java 和原生库，输出签名并验证过的 `DualLab.apk`。首次构建会生成本地调试密钥 `tools/debug.jks`。已有密钥会继续使用，以便覆盖安装。该密钥使用公开的测试口令，仅用于本地调试。请勿提交密钥。个人编译的安装包通常与 GitHub 下载版签名不同，不能互相覆盖安装。
+构建脚本从校验过的 AAR 重新提取 Java 和原生库，输出签名并验证过的 `CourtyardCompanion-debug.apk`。首次构建会生成本地调试密钥 `tools/debug.jks`。已有密钥会继续使用，以便覆盖安装。该密钥使用公开的测试口令，仅用于本地调试。请勿提交密钥。个人编译的安装包通常与 GitHub 下载版签名不同，不能互相覆盖安装。
 
 ### 发布完整 APK
 
@@ -56,7 +56,7 @@ python3 tests/replay.py --scrolls out/v013
 
 此检查用于两个实例都从标题页点击「进入游戏」的完整后台登录。先在游戏内确认两个实例各自的登录状态、当前区服和默认角色。自动登录不绑定账号、不加载旧绑定，也不保存选区或选角小图。若游戏打开区服列表，请在游戏里手动选区后重新测试。
 
-在项目根目录用 `adb logcat -T 1 -s DualLab > out/login.log` 单独记录一次首页「后台登录」。保持亮屏解锁，等两个庭院都确认后按 Ctrl+C 停止记录，再运行 `python3 tests/check_background.py out/login.log`。日志只需保存在本机。
+在项目根目录用 `adb logcat -T 1 -s CourtyardCompanion > out/login.log` 单独记录一次首页「后台登录」。保持亮屏解锁，等两个庭院都确认后按 Ctrl+C 停止记录，再运行 `python3 tests/check_background.py out/login.log`。日志只需保存在本机。采集已发布的 0.1.0 日志时，请将标签换成 `DualLab`。检查脚本兼容两种标签。
 
 脚本检查助手从前台转入后台，随后两侧各执行一次「进入游戏」并确认庭院。若出现选角页，允许在这两步之间核对一次游戏默认勾选的角色。两侧可以独立跳过选角。该脚本只检查无重试的完整路径。若发生自动重试或实例原本就在庭院，请单独核对日志和画面。
 
@@ -65,15 +65,15 @@ python3 tests/replay.py --scrolls out/v013
 默认构建包含随版本维护的 PNG、模板索引、控件和登录样本。无需从设备提取截图。游戏界面变化时可以参照[校准说明](CALIBRATION.md)，用自己的目录临时替换整套模板。
 
 ```sh
-DUAL_ASSETS=out/personal python3 scripts/assets.py
-DUAL_ASSETS=out/personal bash build.sh
+CC_ASSETS=out/personal python3 scripts/assets.py
+CC_ASSETS=out/personal bash build.sh
 ```
 
 指定目录须提供完整的 `templates.txt`、PNG 模板和 `controls.dat`。自动登录、刷绘卷、已保存方案及首页的本体或双号日常还需要通用入口控件 `entry.dat`。御灵、觉醒材料、单刷按编号出战及副本页和战斗页的第 4–7 队识别需先用 [scripts/scrolls.py](scripts/scrolls.py) 生成扩展版 `controls.dat`。请用包含 `evoTeamCreate.png` 的个人样本重新生成扩展控件。觉醒材料组队的房间标题和邀请内容由本机 OCR 核对。详见[刷绘卷扩展控件](CALIBRATION.md#刷绘卷扩展控件)。
 
 脚本检查所需键、位置与尺寸、PNG 文件头和控件格式，跳过无关文件。构建完成后请在设备上验证识别结果。APK 会包含使用的自定义素材，切勿以含账号信息的画面作为模板。
 
-未指定 `DUAL_ASSETS` 时，脚本只打包 [scripts/assets.sha256](scripts/assets.sha256) 列出的内置文件，并校验哈希、模板名、控件格式与来源声明。更新裁片时先检查画面与元数据，更新对应哈希和 [来源说明](assets/NOTICE.txt)，随后运行回归测试。模板索引、PNG 和控件应随使用它们的代码一起提交。
+旧脚本仍可使用 `DUAL_ASSETS`，同时指定时优先使用 `CC_ASSETS`。不指定个人素材目录时，脚本只打包 [scripts/assets.sha256](scripts/assets.sha256) 列出的内置文件，并校验哈希、模板名、控件格式与来源声明。更新裁片时先检查画面与元数据，更新对应哈希和 [来源说明](assets/NOTICE.txt)，随后运行回归测试。模板索引、PNG 和控件应随使用它们的代码一起提交。
 
 ## 导出前检查
 
@@ -88,11 +88,11 @@ python3 -m zipfile -l dist/CourtyardCompanion-source.zip
 
 新增源码文件后，请同步更新 `.gitignore` 和 `scripts/export_source.py` 中的 `FILES`。桌面图标 PNG 由路径和 SHA-256 单独校验。替换图标后请核对图片并更新 `ICON_SHA256`。脚本可拦截部分本机路径、设备序列号及密钥格式。请复核 ZIP 内容、代码示例、署名、依赖和分发授权，再决定是否上传。脚本不包含 Git 历史，也不会连接 GitHub。不要上传整个工作目录。
 
-默认的 `dist/CourtyardCompanion-source.zip` 可构建完整版。运行 `python3 scripts/export_source.py --without-assets` 可额外生成 `dist/CourtyardCompanion-base-source.zip`，仅用于构建不含识图数据的基础版。源码导出不读取 `DUAL_ASSETS` 指向的个人目录，也不包含整屏截图、私钥、SDK、APK 或个人笔记。
+默认的 `dist/CourtyardCompanion-source.zip` 可构建完整版。运行 `python3 scripts/export_source.py --without-assets` 可额外生成 `dist/CourtyardCompanion-base-source.zip`，仅用于构建不含识图数据的基础版。源码导出不读取 `CC_ASSETS` 指向的个人目录，也不包含整屏截图、私钥、SDK、APK 或个人笔记。
 
 ### 检查双号日常实测日志
 
-对单次完整的本体带分身魂土测试，传入仅含该次运行的 DualLab 日志和预期战斗次数。例如下面的命令检查 2 次。
+对单次完整的本体带分身魂土测试，传入仅含该次运行的助手日志和预期战斗次数。例如下面的命令检查 2 次。
 
 ```sh
 python3 tests/check_daily.py out/daily.log 2

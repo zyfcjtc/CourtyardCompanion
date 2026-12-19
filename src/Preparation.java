@@ -102,7 +102,7 @@ final class Preparation {
    if(closeRequested){
     if(solo()&&v.has("SC_APPLIED"))deployed=true;
     if(v.presetClosed(plan.level)&&(!solo()||deployed)){
-     Log.i("DualLab","prep side="+i+" closed floor="+plan.level);
+     Log.i(Main.TAG,"prep side="+i+" closed floor="+plan.level);
      continueAuto();
     }else if(++tries[i]>6)hold(who+" · 未确认已关闭预设并返回目标层",false);
     return;
@@ -120,7 +120,7 @@ final class Preparation {
   if(action==GEAR){
    boolean dialog=v.gearDialog(plan.level),success=v.gearSuccess(plan.level,cy);
    boolean current=(!gearConfirmed||checkGear)&&v.alreadyEquipped(plan.level,cy);
-   Log.i("DualLab","prep side="+i+" gear dialog="+dialog+" confirmed="+gearConfirmed+
+   Log.i(Main.TAG,"prep side="+i+" gear dialog="+dialog+" confirmed="+gearConfirmed+
      " toast="+v.has("GEAR_SUCCESS")+" success="+success+" current="+current+" floor="+v.level());
    boolean contract=gearConfirmed&&!contractConfirmed&&v.contractPrompt(plan.level,cy);
    if(contract||!gearConfirmed&&dialog){
@@ -223,7 +223,7 @@ final class Preparation {
   Vision v=t.v;String who=Battle.SIDES[i];
   String stage=action==APPLY?"apply":action==CLOSE?"close":action==PICK?"pick":"verify";
   if(!v.picker()||v.targetLevel(plan.level)!=plan.level||v.has("GEAR_PROMPT","UI_CONFIRM")||v.gearNotice()){
-   Log.i("DualLab","prep side="+i+" stage="+stage+" floor="+v.level()+" picker="+v.picker()+
+   Log.i(Main.TAG,"prep side="+i+" stage="+stage+" floor="+v.level()+" picker="+v.picker()+
     " prompt="+v.has("GEAR_PROMPT","UI_CONFIRM")+" toast="+v.has("GEAR_SUCCESS"));
    hold(who+" · 目标层或预设面板已变化，请重新核对",false);return false;
   }
@@ -236,7 +236,7 @@ final class Preparation {
    match=v.same(reference,552,cy-11);
   }
   boolean selected=v.onlyPreset(cy,positions);
-  Log.i("DualLab","prep side="+i+" stage="+stage+" rows="+positions+" target="+cy+
+  Log.i(Main.TAG,"prep side="+i+" stage="+stage+" rows="+positions+" target="+cy+
       " match="+match+" selected="+selected+" swap="+requestedSwap);
   if(!match){hold(who+" · 预设内容或位置变化，请重新选队",false);return false;}
   if(requireSelection&&!selected){
@@ -282,7 +282,7 @@ final class Preparation {
    if(press(i,create.x,create.y)){buildStep++;t.deadline=now+18000;}
   }else if(buildStep==4&&v.has("COOP")&&v.has("ADD_1")&&v.has("ADD_2")){
    if(!v.privateRoom()){if(++tries[i]>4)hold("无法核实不公开房间，未邀请",false);return;}
-   Log.i("DualLab","room created private=true");
+   Log.i(Main.TAG,"room created private=true");
    if(t.pair!=null&&!(plan.level==Battle.SOUL11?v.soul11Room():v.scrollRoom(plan.level,a.names.reader()))){
     if(++tries[i]>4)hold("无法核实副本或层数，未邀请",false);
     return;
@@ -346,7 +346,7 @@ final class Preparation {
    if(press(i,open.x,open.y)){
     bonusOpen[i]=true;waitUntil[i]=now+1000;
     tries[i]=0;
-    Log.i("DualLab","prep side="+i+" check bonus");
+    Log.i(Main.TAG,"prep side="+i+" check bonus");
    }
    return;
   }
@@ -356,7 +356,7 @@ final class Preparation {
   if(state==1){
    if(press(i,1100,420)){
     bonusReady[i]=true;tries[i]=0;waitUntil[i]=now+1100;
-    Log.i("DualLab","prep side="+i+" bonus gold enabledByRun="+bonusPressed[i]);
+    Log.i(Main.TAG,"prep side="+i+" bonus gold enabledByRun="+bonusPressed[i]);
    }
   }else if(!bonusPressed[i]&&(!plan.uses(1-i)||bonusOpen[1-i])){
    Point enable=v.soulBonusEnable();
@@ -395,7 +395,7 @@ final class Preparation {
    int floor=v.level();
    if(routes[i].waitForFloor(floor))return;
    if(floor!=plan.level){hold("预设页层数不符，请关闭面板再重新选层",false);return;}
-   Log.i("DualLab","prep side="+i+" floor="+floor+" picker="+v.picker()+" preset="+!current);
+   Log.i(Main.TAG,"prep side="+i+" floor="+floor+" picker="+v.picker()+" preset="+!current);
    ready[i]=true;
    for(int n=0;n<2;n++)if(plan.uses(n)&&!ready[n])return;
    if(automatic){continueAuto();return;}
@@ -431,7 +431,7 @@ final class Preparation {
   Point tree=t.v.recoveryTree();
   if(back.observe(now,tree!=null&&t.fresh())&&SystemClock.elapsedRealtime()<t.deadline&&press(i,tree.x,tree.y)){
    back.tapped(now);waitUntil[i]=now+1300;
-   Log.i("DualLab","prep side="+i+" 点树回庭院");
+   Log.i(Main.TAG,"prep side="+i+" 点树回庭院");
    a.note(Battle.SIDES[i]+" · 无法定位副本，点树回庭院");
   }
  }

@@ -14,9 +14,9 @@ def validate(data, duration):
     maximum_gap = 0.0
     limit = 0
     for line in data.splitlines():
-        if not re.search(r"DualLab\s*:\s*panel ",line):
+        if not re.search(r"\b(?:CourtyardCompanion|DualLab)\s*:\s*panel ",line):
             continue
-        item = re.search(r"(\d\d:\d\d:\d\d\.\d{3}).*?DualLab\s*:\s*panel (.*)$",line)
+        item = re.search(r"(\d\d:\d\d:\d\d\.\d{3}).*?\b(?:CourtyardCompanion|DualLab)\s*:\s*panel (.*)$",line)
         if not item:
             raise ValueError("use logcat with millisecond timestamps")
         raw, message = item.groups()

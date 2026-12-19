@@ -8,7 +8,7 @@ if [[ $# -gt 1 || ( $# -eq 1 && "${1:-}" != --release ) ]]; then
 fi
 if [[ $# -eq 1 ]]; then
     : "${CC_KEYSTORE:?缺少发布签名文件路径}" "${CC_STORE_PASSWORD:?缺少签名口令}" "${CC_CERT_SHA256:?缺少预期证书指纹}"
-    if [[ ! -f "$CC_KEYSTORE" || ! "$CC_CERT_SHA256" =~ ^[a-f0-9]{64}$ || -n "${DUAL_ASSETS:-}" || ! -f scripts/assets.sha256 ]]; then
+    if [[ ! -f "$CC_KEYSTORE" || ! "$CC_CERT_SHA256" =~ ^[a-f0-9]{64}$ || -n "${CC_ASSETS:-}" || -n "${DUAL_ASSETS:-}" || ! -f scripts/assets.sha256 ]]; then
         echo '发布时必须提供已有密钥、证书指纹及内置素材清单，不能指定个人素材目录。' >&2
         exit 1
     fi
@@ -70,8 +70,9 @@ fi
 
 if [[ ! -f tools/debug.jks ]]; then
     (umask 077; keytool -genkeypair -keystore tools/debug.jks -storepass android -keypass android \
-        -alias test -keyalg RSA -validity 3650 -dname CN=DualLab)
+        -alias test -keyalg RSA -validity 3650 -dname 'CN=Courtyard Companion Debug')
 fi
-"$bin/apksigner" sign --ks tools/debug.jks --ks-pass pass:android --out DualLab.apk "$stage/aligned.apk"
-"$bin/apksigner" verify DualLab.apk
-echo '已生成并验证本地调试包 DualLab.apk'
+debug_apk=CourtyardCompanion-debug.apk
+"$bin/apksigner" sign --ks tools/debug.jks --ks-pass pass:android --out "$debug_apk" "$stage/aligned.apk"
+"$bin/apksigner" verify "$debug_apk"
+echo "已生成并验证本地调试包 $debug_apk"

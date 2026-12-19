@@ -57,6 +57,11 @@ class DeviceMeasurementTest(unittest.TestCase):
             self.assertNotIn("logcat -c", args[4])
 
     def test_on_device_filters(self):
+        for tag in ("CourtyardCompanion", "DualLab"):
+            with self.subTest(tag=tag):
+                self.check_device_filters(tag)
+
+    def check_device_filters(self, tag):
         fixture = r"""
 date() { echo 1000.123456789; }
 pidof() { case "$1" in dev.y700.duallab) echo 8;; *) echo 77 88;; esac; }
@@ -66,18 +71,20 @@ dumpsys() {
     battery) printf '  AC powered: false\n  USB powered: true\n  level: 3\n  scale: 4\n  temperature: 331\n  Charge counter: 2200000\n';;
     meminfo) echo '  TOTAL PSS:  102400        TOTAL RSS: 232144';;
     display)
-      echo '  DisplayDeviceInfo{"DualLab-0": details, renderFrameRate 60.0, private}'
-      echo '  DisplayDeviceInfo{"DualLab-1": details, renderFrameRate 30.0, private}'
+      echo '  DisplayDeviceInfo{"CourtyardCompanion-0": details, renderFrameRate 60.0, private}'
+      echo '  DisplayDeviceInfo{"CourtyardCompanion-1": details, renderFrameRate 30.0, private}'
       echo '  DisplayDeviceInfo{"private": details, renderFrameRate 120.0}';;
   esac
 }
 logcat() {
-  echo '1000.100000  8  33 I DualLab : input op=3 us=800'
-  echo '1000.100001  8  33 I DualLab : ocr us=1200'
-  echo '1000.100002  8  33 I DualLab : private'
-  echo '1000.100004  8  33 I DualLab : ocr us=2500 private'
+  echo '1000.100000  8  33 I CourtyardCompanion : input op=3 us=800'
+  echo '1000.100001  8  33 I CourtyardCompanion : ocr us=1200'
+  echo '1000.100002  8  33 I CourtyardCompanion : private'
+  echo '1000.100004  8  33 I CourtyardCompanion : ocr us=2500 private'
 }
 """
+        fixture = fixture.replace("CourtyardCompanion", tag)
+        self.assertIn(tag + ":I", device.TIMING)
         with tempfile.TemporaryDirectory() as tmp:
             files = Path(tmp)
             (files / "uptime").write_text("7.00 0.00\n")

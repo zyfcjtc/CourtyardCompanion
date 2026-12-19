@@ -106,7 +106,7 @@ final class EntryLogin {
     else mask=remaining;
    });
   }catch(Exception e){
-   android.util.Log.w("DualLab","entry button failed",e);
+   android.util.Log.w(Main.TAG,"entry button failed",e);
    fail(token,"入口操作未确认，请手动检查游戏画面");
   }
  }

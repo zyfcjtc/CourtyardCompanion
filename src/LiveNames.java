@@ -61,7 +61,7 @@ final class LiveNames {
    try(DataInputStream stream=new DataInputStream(a.getAssets().open("names.onnx"))){
     byte[] model=new byte[10857958];stream.readFully(model);
     if(stream.read()!=-1)throw new java.io.IOException("昵称模型长度不符");
-    reader=new NameReader(model,us->Log.i("DualLab","ocr us="+us));
+    reader=new NameReader(model,us->Log.i(Main.TAG,"ocr us="+us));
    }
   }
   return reader;
@@ -92,7 +92,7 @@ final class LiveNames {
   Identity fresh=new Identity(slot,text,g);
   if(!second||!text.equals(first.text)){s.first=fresh;s.last=now;return false;}
   s.first=null;s.ready=fresh;s.idleUntil=0;
-  Log.i("DualLab","name verified side="+i+" samples=2");
+  Log.i(Main.TAG,"name verified side="+i+" samples=2");
   refresh();return true;
  }
  // Normal manual launches also get a bounded read-only scan. No idle capture
@@ -110,7 +110,7 @@ final class LiveNames {
    Vision v=a.frames.vision();
    v.load(frame);
    if(scan!=null&&(observe(i,v,now)||scan.attempts>=6))scan.idleUntil=0;
-  }catch(Exception|LinkageError failure){Log.w("DualLab","name scan failed",failure);if(scan!=null)scan.idleUntil=0;}
+  }catch(Exception|LinkageError failure){Log.w(Main.TAG,"name scan failed",failure);if(scan!=null)scan.idleUntil=0;}
   releaseAfterScan(now);
  }
 }

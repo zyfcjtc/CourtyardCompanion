@@ -95,7 +95,7 @@ final class PanelRun {
  }
  void restore(){if(session!=null)session.finish(false,"已取消关屏");}
  void destroy(){restore();io.shutdown();}
- private static void log(String text){Log.i("DualLab","panel "+text);}
+ private static void log(String text){Log.i(Main.TAG,"panel "+text);}
 
  private final class Session implements Runnable {
   final boolean test;

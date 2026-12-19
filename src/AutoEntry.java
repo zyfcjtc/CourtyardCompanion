@@ -21,7 +21,7 @@ final class AutoEntry {
  EntryAnchors anchors;
  AutoEntry(Main owner){a=owner;}
  boolean busy(){return mask!=0;}
- void log(String step){android.util.Log.i("DualLab","entry "+step+" bg="+!a.visible);}
+ void log(String step){android.util.Log.i(Main.TAG,"entry "+step+" bg="+!a.visible);}
  private void reset(){
   epoch++;mask=0;then=null;lanes=null;openedQueue=-1;
  }
@@ -133,7 +133,7 @@ final class AutoEntry {
    }
    lane.handle(token,now,data,pickerOnly);
   }catch(Exception e){
-   android.util.Log.e("DualLab","entry step failed bg="+!a.visible,e);
+   android.util.Log.e(Main.TAG,"entry step failed bg="+!a.visible,e);
    fail(token,"登录识别停止，请手动核对当前画面");
   }
  }
@@ -259,7 +259,7 @@ final class AutoEntry {
     return false;
    }
    after=SystemClock.elapsedRealtime()+820;stable=0;
-   android.util.Log.i("DualLab","entry side="+index+" "+label+" bg="+background);
+   android.util.Log.i(Main.TAG,"entry side="+index+" "+label+" bg="+background);
    if(token==epoch)a.note(Battle.SIDES[index]+" · "+label);
    return true;
   }

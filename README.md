@@ -113,7 +113,7 @@ bash tests/run.sh
 bash build.sh
 ```
 
-本地调试包输出到 `DualLab.apk`。自行构建的签名通常与正式版不同，无法直接覆盖安装。Python 用于准备依赖、校准和离线回放，手机上无需安装 Python。
+本地调试包输出到 `CourtyardCompanion-debug.apk`。自行构建的签名通常与正式版不同，无法直接覆盖安装。Python 用于准备依赖、校准和离线回放，手机上无需安装 Python。
 
 ## 相关项目与致谢
 

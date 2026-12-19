@@ -1,4 +1,4 @@
-"""Verify a single DualLab log from a paired daily run with Hana and shutdown."""
+"""Verify a single Courtyard Companion log from a paired daily run with Hana and shutdown."""
 import re
 import sys
 from pathlib import Path
@@ -7,7 +7,7 @@ from pathlib import Path
 def verify(log, rounds):
     if not 1 <= rounds <= 999:
         raise ValueError("Invalid expected round count")
-    lines = [m[1] for m in re.finditer(r"DualLab\s*(?:\(\s*\d+\))?:\s+([^\n]+)", log)]
+    lines = [m[1] for m in re.finditer(r"\b(?:CourtyardCompanion|DualLab)\s*(?:\(\s*\d+\))?:\s+([^\n]+)", log)]
 
     def unique(event):
         if lines.count(event) != 1:
