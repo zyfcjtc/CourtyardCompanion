@@ -8,6 +8,7 @@ parser.add_argument("--endurance-seconds",type=int,default=0)
 parser.add_argument("--identity-cycles", type=int, default=0)
 parser.add_argument("--scrolls", type=Path, metavar="FRAMES",
                     help="replay only raw 1280x720 spirit and kirin PNGs in FRAMES")
+parser.add_argument("--data-pack",action="store_true",help="use the signed and decoded working-tree pack in Vision")
 options=parser.parse_args()
 duration=options.endurance_seconds
 if options.scrolls and (not options.scrolls.is_dir() or duration or options.identity_cycles):
@@ -17,11 +18,27 @@ if not 0<=options.identity_cycles<=240 or (duration and options.identity_cycles)
 if not 0<=duration<=14400:
     parser.error("duration must be 0–14400 seconds")
 s=Path("src/Vision.java").read_text()
-s=s.replace("import android.content.res.AssetManager;", "import java.awt.Point;").replace("import android.graphics.*;", "import org.opencv.imgcodecs.Imgcodecs;").replace("import org.opencv.android.Utils;","")
-s=s.replace('loadLibrary("opencv_java4")','loadLibrary("opencv_java490")').replace('Vision(AssetManager assets)','Vision()').replace('assets.open("templates.txt")','new FileInputStream("assets/templates.txt")').replace('assets.open("controls.dat")','new FileInputStream("assets/controls.dat")')
-s=s.replace('read(assets);','read();').replace('read(AssetManager assets)','read()')
-s=s[:s.index('    try(InputStream stream')] + '''    Mat input=Imgcodecs.imread("assets/"+f[0]+".png");
-    try{Imgproc.cvtColor(input,b.rgb,Imgproc.COLOR_BGR2RGB);}finally{input.release();}
+s=s.replace("import android.graphics.*;", "import java.awt.Point; import org.opencv.imgcodecs.Imgcodecs;").replace("import org.opencv.android.Utils;","")
+s=s.replace('loadLibrary("opencv_java4")','loadLibrary("opencv_java490")')
+source_factory = 'name->new FileInputStream("assets/"+name)'
+if options.data_pack:
+    source_factory = "verifiedPack()"
+    helper = """ private static AssetSource verifiedPack()throws IOException{
+  try{return PackData.check(java.nio.file.Paths.get("")).source;}
+  catch(Exception e){throw new IOException("Cannot load test pack",e);}
+ }
+"""
+    s=s.replace(' Vision(AssetSource assets)', helper+' Vision(AssetSource assets)')
+s=s.replace(' Vision(AssetSource assets)', ' Vision()throws IOException{this('+source_factory+');}\n Vision(AssetSource assets)')
+s=s[:s.index('    try(InputStream stream')] + '''    try(InputStream stream=assets.open(f[0]+".png")){
+     byte[] bytes=new byte[stream.available()];
+     new DataInputStream(stream).readFully(bytes);
+     org.opencv.core.MatOfByte image=new org.opencv.core.MatOfByte(bytes);
+     try{
+      Mat input=Imgcodecs.imdecode(image,Imgcodecs.IMREAD_COLOR);
+      try{Imgproc.cvtColor(input,b.rgb,Imgproc.COLOR_BGR2RGB);}finally{input.release();}
+     }finally{image.release();}
+    }
 ''' + s[s.index("   }\n  }\n  try(DataInputStream"):]
 s=s.replace('ref.getHeight()','ref.rows()').replace('ref.getWidth()','ref.cols()')
 s=s[:s.index(" Bitmap snapshot")]+''' Mat snapshot(int x,int y,int w,int h){
@@ -40,10 +57,12 @@ if not ort.is_file() or hashlib.sha256(ort.read_bytes()).hexdigest()!="41bb3b51b
 cp="out/cv-test.jar:"+str(ort)
 jdk="tools/amazon-corretto-17.jdk/Contents/Home/bin/"
 def compile_replay(destination, extra):
+    if options.data_pack:
+        extra = [*extra, "src/AssetCheck.java","src/DataPack.java","scripts/PackData.java","src/EntryAnchors.java","src/EntryPatch.java"]
     source=destination/"Vision.java"
     source.write_text(s, encoding="utf-8")
     sp.run([jdk+"javac","--release","8","-encoding","UTF-8","-cp",cp,"-d",destination,source,
-            "src/Battle.java","src/ScrollFloor.java","src/Renewal.java","src/DailyFinish.java",
+            "src/AssetSource.java","src/DailyRules.java","src/Battle.java","src/ScrollFloor.java","src/Renewal.java","src/DailyFinish.java",
             "tests/DailyShop.java","tests/DailyShopReplay.java","src/NameReader.java","src/NameGlyph.java",
             "tests/NameReaderReplay.java","tests/NameGlyphReplay.java","tests/Replay.java",*extra],check=True)
 

@@ -165,6 +165,26 @@ class Replay {
   upload(v.frame,Imgproc.COLOR_RGB2RGBA);
   check(v.find(key)!=null,"dimmed control still matches "+key);
  }
+ static void tapChecks(){
+  load("gear",0);
+  check(v.tapPoint("UI_CONFIRM")!=null,"allow the observed transfer dialog");
+  v.hits.put("UI_CONFIRM",new java.awt.Point(804,440));
+  check(v.tapPoint("UI_CONFIRM")!=null,"confirmation at +8");
+  v.hits.put("UI_CONFIRM",new java.awt.Point(805,440));
+  check(v.tapPoint("UI_CONFIRM")==null&&v.blockedBy("UI_CONFIRM"),"unsafe confirm still blocks");
+  load("room",0);
+  check(v.tapPoint("FIRE")!=null,"allow the observed challenge");
+  v.hits.put("FIRE",new java.awt.Point(1198,639));
+  check(v.tapPoint("FIRE")==null,"reject fire at -9");
+  for(int y:new int[]{249,481}){
+   check(v.checkedTap("I_ACCEPT",new java.awt.Point(124,y))!=null,"invitation band "+y);
+   check(v.checkedTap("I_ACCEPT",new java.awt.Point(258,y),94,0)!=null,"gear at +8 "+y);
+   check(v.checkedTap("I_ACCEPT",new java.awt.Point(259,y),94,0)==null,"gear at +9 "+y);
+  }
+  check(v.checkedTap("I_ACCEPT",new java.awt.Point(145,482))==null,"no vertical invite drift");
+  check(v.checkedTap("HANA_CLAIM",new java.awt.Point(938,659))==null,"reward below its range");
+  check(v.checkedTap("MAX_CONFIRM",new java.awt.Point(764,423))==null,"mail confirm too far right");
+ }
  static void gearChecks(){
   for(int side=0;side<2;side++){
    load("duo",side);
@@ -1044,7 +1064,7 @@ class Replay {
   v=new Vision();
   wire=new Mat(720,1280,CvType.CV_8UC4,rgba);
   Mat icon=v.icons.get("YARD_NOTE").rgb;
-  try{replay();NameReaderReplay.checks();NameGlyphReplay.checks();}finally{wire.release();v.close();}
+  try{tapChecks();replay();NameReaderReplay.checks();NameGlyphReplay.checks();}finally{wire.release();v.close();}
   v.close();
   check(v.frame.empty()&&v.gray.empty()&&v.scores.empty()&&icon.empty()&&v.icons.isEmpty(),"release native storage");
   try{v.load(rgba);check(false,"load after close");}catch(IllegalStateException expected){check(true,"closed");}

@@ -106,8 +106,9 @@ final class Tasks {
     selected==1?null:plan,steps!=null&&steps.login),System::nanoTime);
   history=run;
   int bonusMask=selected==0&&plan.orochi()?plan.mask:0;
+  DailyRules rules=a.hot.rules();
   finish=selected<2&&(hana||close||selected==0)?new DailyFinish(hana,close,bonusMask,token,a.queue,a.bridge,
-    a.slots[0].user,a.slots[0].id,a.slots[1].user,a.slots[1].id,dailyMask):null;
+    a.slots[0].user,a.slots[0].id,a.slots[1].user,a.slots[1].id,dailyMask,rules):null;
   if(pair!=null)pair.begin(token);
   mode=selected;total=selected==1?0:runs;round=results=0;
   timer=new BattleLimit(minutes);beganAt=SystemClock.elapsedRealtime();
@@ -129,7 +130,7 @@ final class Tasks {
     if(token!=generation)return;
     if(!a.active){stop("画面已结束，未启动任务");return;}
     summary="";endedAt=0;
-    for(Lane l:lanes)l.reset();
+    for(Lane l:lanes)l.reset(rules);
     if(pair!=null){
      a.names.start(3);
      phase=IDENTIFY;generationFrame++;manual=false;
@@ -336,7 +337,7 @@ final class Tasks {
   Point p=v.find(key);if(p==null)return null;
   Vision.Icon icon=v.icons.get(key);
   int[] pos=TouchTargets.inside(key,p.x,p.y,icon.rgb.cols(),icon.rgb.rows());
-  return new Point(pos[0],pos[1]);
+  return v.checkedTap(key,new Point(pos[0],pos[1]));
  }
  boolean current(DailyFinish end){
   return end!=null&&end==finish&&a.bot==this&&running&&!manual&&a.active&&!a.testing&&!a.opening
@@ -398,8 +399,8 @@ final class Tasks {
   int taps;
   int groupTried=-1,formationSlides,formationMisses,pendingFormation=-1;
   Lane(int i){id=i;who=id==0?"本体":"分身";}
-  void reset(){
-   daily=mode==2?null:new DailyLane(Tasks.this,this);
+  void reset(DailyRules rules){
+   daily=mode==2?null:new DailyLane(Tasks.this,this,rules);
    tries=0;after=exitRequested=0;exitConfirmed=deployed=invited=formationApplied=false;
    evidence.reset();stable=0;repeated="";taps=0;unlockTries=0;
   }
@@ -475,7 +476,7 @@ final class Tasks {
     case DISABLE_BONUS:label="关闭御魂计时加成";point=v.soulBonusToggle();break;
     case HIDE_BONUS:label="御魂计时加成已关闭，收起面板";point=new Point(1100,420);break;
     case OPEN_PACKET:label="打开每日红包";point=hit;break;
-    case CONFIRM_MAIL:label="领取全部每日邮件奖励";point=v.find("MAX_CONFIRM");break;
+    case CONFIRM_MAIL:label="领取全部每日邮件奖励";point=v.tapPoint("MAX_CONFIRM");break;
     case DISMISS_MAIL:label="关闭每日邮件奖励";point=new Point(255,430);break;
     case ENTER:label="打开花合战";point=hit;break;
     case SELECT_TASK:label="切换花合战任务";point=hit;break;

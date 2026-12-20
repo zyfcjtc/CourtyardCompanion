@@ -12,7 +12,8 @@
   <p>
     <a href="./docs/guide.md">使用教程</a> ·
     <a href="#常见问题">常见问题</a> ·
-    <a href="https://github.com/zyfcjtc/CourtyardCompanion/issues">反馈问题</a>
+    <a href="https://github.com/zyfcjtc/CourtyardCompanion/issues/new/choose">反馈问题</a> ·
+    <a href="./CONTRIBUTING.md">参与贡献</a>
   </p>
   <p>如果庭院小助手对你有帮助，欢迎给项目点个 Star 🌟</p>
 </div>
@@ -39,7 +40,7 @@
 
 ## 界面展示
 
-0.2.0 采用和纸米白、墨蓝与朱砂配色，支持跟随系统切换深浅主题。窄窗口使用底部导航，宽窗口使用侧栏。平板横屏时，副本设置和每个账号的阵容并排显示。
+界面采用和纸米白、墨蓝与朱砂配色，支持跟随系统切换深浅主题。窄窗口使用底部导航，宽窗口使用侧栏。平板横屏时，副本设置和每个账号的阵容并排显示。
 
 <p align="center">
   <a href="./docs/preview-home.svg"><img width="250" src="./docs/preview-home.svg" alt="首页示例，双号日常方案已就绪，可查看上次任务结果"></a>
@@ -67,7 +68,7 @@
 
 ### 更新已有的正式版
 
-结束任务和游戏预览，打开「设置 → 检查更新」，点「下载更新」。首次更新时，系统可能要求允许庭院小助手安装应用。按提示授权后回到助手，点「安装更新」，在系统界面确认。装好后可关闭这项权限。
+结束任务和游戏预览，在「设置 → 更新」中点「检查应用更新」（旧版叫「检查更新」），点「下载更新」。首次更新时，系统可能要求允许庭院小助手安装应用。按提示授权后回到助手，点「安装更新」，在系统界面确认。装好后可关闭这项权限。
 
 **无需卸载旧版。** 同签名正式版覆盖安装可保留方案、设置和最近一次任务记录。联想 Y700（Android 17）已[实测从 0.1.0 升级到 0.1.1](./docs/guide.md#验证范围)，升级后 Shizuku 授权仍有效。其他机型的虚拟屏与分身支持情况可能不同。
 
@@ -101,9 +102,9 @@
 <details>
 <summary>助手会自动更新吗？游戏改版后识别不准怎么办？</summary>
 
-助手只会自动检查版本，下载和安装都需要你确认。没有任务或预览运行时，在前台打开首页或设置页即可触发检查，每 24 小时最多自动检查一次。下载支持断点续传，安装前会核对文件和签名。详见[应用更新](./docs/guide.md#应用更新)。
+应用本身只自动检查版本，下载安装需要你确认。没有任务或预览运行时，在前台打开首页或设置页即可触发检查，每 24 小时最多自动检查一次。下载支持断点续传，安装前会核对文件和签名。详见[应用更新](./docs/guide.md#应用更新)。
 
-游戏改版后，请先检查助手是否有新版。仍无法识别时，可附上机型、系统版本、助手版本和复现步骤[提交 Issue](https://github.com/zyfcjtc/CourtyardCompanion/issues)，或按[校准说明](./CALIBRATION.md)自行更新模板。
+支持资源更新的完整版可在「设置 → 更新」自动或手动获取[签名资源包](./docs/hot-updates.md)。游戏改版后，可先检查资源，再检查应用版本。仍无法识别时，可附上机型、系统版本、助手版本和复现步骤[提交 Issue](https://github.com/zyfcjtc/CourtyardCompanion/issues)，或按[校准说明](./CALIBRATION.md)自行更新模板。
 
 </details>
 
@@ -128,11 +129,16 @@
 git clone https://github.com/zyfcjtc/CourtyardCompanion.git
 cd CourtyardCompanion
 python3 scripts/prepare.py
+bash gradlew --version
 bash tests/run.sh
 bash build.sh
 ```
 
 首次构建时 Gradle Wrapper 会下载 Gradle 和界面依赖。本地调试包输出到 `CourtyardCompanion-debug.apk`。自行构建的签名通常与正式版不同，无法直接覆盖安装。Python 用于准备依赖、校准和离线回放，手机上无需安装 Python。
+
+## 参与贡献
+
+可以从[贡献指南](./CONTRIBUTING.md)开始。欢迎提交代码、文档和[识图素材修正](./docs/contributing-assets.md)。本地测试与调试构建无需官方密钥。遇到敏感信息泄露或更新安全问题，请按[安全说明](./SECURITY.md)私下反馈。
 
 ## 相关项目与致谢
 

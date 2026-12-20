@@ -71,6 +71,7 @@ final class PlanManager {
  }
  int open(){return (a.slots[0].id>0?1:0)|(a.slots[1].id>0?2:0);}
  boolean start(RunPlan p,int rounds,int minutes,boolean hana,boolean closeGames,boolean dark,boolean quick,int dailyMask){
+  if(a.loadingResources){a.note("正在读取本机资源，请稍后重试");return false;}
   if(!a.visible||a.isFinishing()||a.isDestroyed()||blocked()||!a.canAutomate()||
      !a.templates||!hasOwner()){
    a.note("请在前台连接服务并结束其他操作，任务未启动");return false;

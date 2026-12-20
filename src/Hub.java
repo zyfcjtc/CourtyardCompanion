@@ -159,23 +159,26 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
   dual.setVisibility(which==PREVIEW?View.VISIBLE:View.GONE);
   surface.view.setVisibility(which==PREVIEW?View.GONE:View.VISIBLE);
   a.updateMeter();refresh();
-  if((which==HOME||which==OPTIONS)&&a.updates!=null)a.updates.schedule();
+  if((which==HOME||which==OPTIONS)&&a.updates!=null){a.updates.schedule();a.hot.schedule();}
  }
  void refresh(){
   if(a.disposed)return;
+  a.hot.applyIfIdle();
   base.removeCallbacks(progress);
   if(tab==HOME||tab==TASK)loadLabels();
   surface.changed();
   if(ticking())base.postDelayed(progress,1000);
  }
+ // Background notices belong in the session log without replacing the current task status.
+ void event(String msg){
+  String line=msg.replace('\n',' ');
+  events.addFirst(new String[]{clock.format(new Date()),line.length()>210?line.substring(0,210):line});
+  if(events.size()>120)events.removeLast();
+ }
  void record(String msg){
   if(a.disposed||msg==null||msg.isEmpty())return;
   if(msg.equals("已清除本地记录"))forgetProfile();
-  if(!msg.equals(latest)||events.isEmpty()){
-   String line=msg.replace('\n',' ');
-   events.addFirst(new String[]{clock.format(new Date()),line.length()>210?line.substring(0,210):line});
-   if(events.size()>120)events.removeLast();
-  }
+  if(!msg.equals(latest)||events.isEmpty())event(msg);
   latest=msg;
   if(a.visible&&tab!=PREVIEW)refresh();
  }
@@ -220,6 +223,7 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
   return a.active?Controls.ACTIVE:Controls.IDLE;
  }
  boolean ready(){
+  if(a.loadingResources){ui.toast("正在读取本机资源，请稍后重试");return false;}
   if(!a.visible||a.disposed||!a.canAutomate()||ui.blocked()){a.note("请先结束当前操作");return false;}
   if(a.bridge==null||a.dashboard.current==null){a.dashboard.refresh(false);return false;}
   if(!ui.hasOwner()){a.note("未找到可用的阴阳师本体");return false;}

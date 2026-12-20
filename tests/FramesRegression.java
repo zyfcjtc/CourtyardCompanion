@@ -159,6 +159,15 @@ public final class FramesRegression {
         a.auto.mask=0;a.frames.releaseIfIdle();a.work.next();
         check(a.work.isEmpty(),"idle release also works without bot");
     }
+    static void update()throws Exception {
+        Main a=new Main();
+        Vision original=a.frames.vision();
+        check(original.assets==a.hot.source(),"initial source");
+        a.hot.assets=name->null;
+        Vision changed=a.frames.vision();
+        check(original.closeCount==1&&changed!=original&&changed.assets==a.hot.source(),"same worker adopts new pack");
+        check(changed==a.frames.vision()&&changed.closeCount==0,"stable source keeps current vision");
+    }
     static void failures() {
         Main a=new Main();Preview p=a.slots[0].preview;
         a.auto.mask=1;
@@ -181,7 +190,7 @@ public final class FramesRegression {
         if(!a.work.isEmpty())a.work.next();
     }
     public static void main(String[] args)throws Exception {
-        serial();namesOnly();blockedWorker();routing();freshness();lifetime();failures();
+        serial();namesOnly();blockedWorker();routing();freshness();lifetime();update();failures();
         System.out.println("Frames: "+passed+" checks passed, "+failed+" failed");
         if(failed!=0)throw new AssertionError(failed+" regression(s)");
     }
@@ -199,7 +208,11 @@ final class Main {
     Queue work=new Queue();boolean active=true;long time;
     TestNames names=new TestNames();
     Frames frames=new Frames(this);
-    Object getAssets(){return this;}
+    Hot hot=new Hot();
+    static class Hot {
+        AssetSource assets=name->null;
+        AssetSource source(){return assets;}
+    }
     void take(Preview p,long now,boolean only){time=now;frames.sample(p,now,only);}
 }
 final class Preview {
@@ -250,7 +263,8 @@ final class Tasks extends Receiver {
 }
 final class Vision {
     int closeCount;
-    Vision(Object assets){}
+    final AssetSource assets;
+    Vision(AssetSource assets){this.assets=assets;}
     void close(){closeCount++;}
 }
 

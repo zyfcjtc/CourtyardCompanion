@@ -1,8 +1,8 @@
-// Run only via check_time_limit.py. Android, vision, pairing, preparation and IO
-// are stand-ins. Tasks, the result gate, timer, cleanup, journal and timed tap
-// checks run their production code using the frames and clock below.
+// Run only via check_time_limit.py. Simulate Android, frame observations and IO.
+// Tasks and the selected invitation, gear and bonus paths use production code.
 package dev.y700.duallab;
 
+import dev.y700.duallab.AssetSource.TapArea;
 import android.content.SharedPreferences;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -931,6 +931,29 @@ final class LimitRegression {
   require(interrupted?captured==-1:t.liveDialog(t.prep,captured),"do not reauthorize interrupted snapshots");
   require(t.pauseSnapshot(t.prep,"repeat")==-1,"one choice per snapshot");
  }
+ static void blockedFire(){
+  LimitRegression r=new LimitRegression(new Battle(0,Battle.LOCAL,11,""),2,0,false);
+  // The ordinary fixture sends x=801, outside the APK's challenge area.
+  r.v.limits.put("FIRE",TapArea.centers(1179,602,81,74,81,74).limit("FIRE"));
+  r.room(1500);r.room(100);
+  require(r.t.phase==Tasks.ROOM&&r.a.writes.isEmpty()&&r.input.attempts==0,
+    "out-of-bounds fire cannot reserve a round or send input");
+ }
+ static void blockedIndependentFire(){
+  LimitRegression r=independent(11,1);
+  r.v.limits.put("OROCHI_FIRE",TapArea.centers(1122,572,131,124,110,59).limit("OROCHI_FIRE"));
+  r.almostReady(0);r.challenge(0,100);r.challenge(1,100);
+  require(r.t.phase==Tasks.ROOM&&r.a.writes.isEmpty()&&r.input.attempts==0,
+    "neither solo challenge may arm on an out-of-bounds target");
+ }
+ static void blockedAccept()throws Exception{
+  LimitRegression r=new LimitRegression(new Battle(0,Battle.LOCAL,11,""),2,0,false);
+  r.t.phase=Tasks.PREP;
+  Pairing p=r.t.pair;p.next(Pairing.Step.INCOMING,SystemClock.now);r.t.deadline=p.expires;
+  r.v.limits.put("I_ACCEPT",TapArea.centers(113,225,63,280,63,72).limit("I_ACCEPT"));
+  for(int n=0;n<3;n++)r.initialFrame(450,"I_ACCEPT","OUR_CAPTAIN","INVITE_11");
+  require(p.checks==3&&r.input.attempts==0&&r.t.phase==Tasks.PREP,"verified name cannot override tap bounds");
+ }
  static void doubleStop(){
   LimitRegression r=new LimitRegression(3,1);
   r.t.cancel("first stop");
@@ -1074,9 +1097,97 @@ final class LimitRegression {
   for(int mode=0;mode<7;mode++)staleDialog(mode);
   snapshotPause(false);snapshotPause(true);
   for(boolean swipe:new boolean[]{false,true}){frameInput(swipe,799);frameInput(swipe,800);}
+  blockedFire();blockedIndependentFire();blockedAccept();
   doubleStop();bonusLeftOn();inactiveBeforeWorker();
   lostFire(true);lostFire(false);slowResult();coveredResult();
-  System.out.println("Tasks time-limit, wrap-up and dungeon flow passed (138 offline scenarios)");
+  System.out.println("Tasks time-limit, wrap-up and dungeon flow passed (141 offline scenarios)");
+ }
+}
+
+// The fixture supplies frame labels and locations. The production GEAR branch,
+// frame eligibility, confirmation state and press() run through Tasks.accept.
+final class GearRegression extends Preparation {
+ final LimitRegression run;
+ final Main a;
+ final boolean[] ready=new boolean[2],geared=new boolean[2],wasCurrent=new boolean[2];
+ final String[] rows=new String[2];
+ final TouchTargets.Confirmation confirmation=new TouchTargets.Confirmation();
+ boolean gearConfirmed,contractConfirmed,checkGear;
+ long earliest;
+ int cy=256;
+ static int scenarios;
+
+ GearRegression(boolean contract){
+  this(new LimitRegression(new Battle(0,Battle.LOCAL,11,""),2,0,false),contract);
+ }
+ private GearRegression(LimitRegression r,boolean contract){
+  super(r.t,r.t.plan);
+  run=r;a=r.a;
+  t.phase=Tasks.PREP;t.prep=this;
+  action=GEAR;side=0;gearConfirmed=contract;
+  scenarios++;
+ }
+ /* Gear handler */
+ boolean verifyRow(int i,boolean selected){throw new AssertionError("unexpected reselect");}
+ void transition(int task,int slot){throw new AssertionError("unexpected completion");}
+
+ void frame(String dialog,int delay,int x,int y,boolean visible,int taps){
+  SystemClock.now+=delay;
+  run.v.gearOK=new Point(x,y);
+  run.frame(side,dialog,"SC_PRESET","CANCEL_BUTTON",visible?"UI_CONFIRM":"WAIT");
+  require(t.running&&t.phase==Tasks.PREP&&t.prep==this,dialog+" stopped during confirmation");
+  require(run.input.deliveries[0]==taps&&run.input.deliveries[1]==0,
+    dialog+" expected "+taps+" tap(s), got "+Arrays.toString(run.input.deliveries));
+ }
+ void show(String dialog,int taps){frame(dialog,450,755,423,true,taps);}
+
+ static void exercise(boolean contract){
+  String dialog=contract?"SC_CONTRACT":"GEAR_PROMPT";
+  GearRegression g=new GearRegression(contract);
+  g.show(dialog,0);
+  g.frame(dialog,450,755,423,false,0); // Loss of UI_CONFIRM breaks the pair.
+  g.show(dialog,0);
+  g.show(dialog,1);
+  require(g.gearConfirmed&&g.contractConfirmed==contract,dialog+" incorrect latch");
+  g.show(dialog,1);
+  g.show(dialog,1); // Both samples are past the post-tap delay.
+  g.frame(dialog,3000,755,423,true,1);
+  g.show(dialog,1);
+
+  g=new GearRegression(contract);
+  g.show(dialog,0);
+  g.frame(dialog,1650,759,419,true,1);
+  require(g.run.input.lastX==759&&g.run.input.lastY==419,dialog+" must use second location");
+
+  for(int[] delta:new int[][]{{450,5,0},{450,0,-5},{1651,0,0},{0,0,0}}){
+   g=new GearRegression(contract);
+   g.show(dialog,0);
+   int x=755+delta[1],y=423+delta[2];
+   g.frame(dialog,delta[0],x,y,true,0);
+   g.frame(dialog,450,x,y,true,1);
+  }
+  g=new GearRegression(contract);
+  g.show(dialog,0);
+  g.cy=376; // Different selected preset, same confirmation button.
+  g.show(dialog,0);
+  g.show(dialog,1);
+ }
+
+ public static void main(String[] args){
+  exercise(false);
+  exercise(true);
+  GearRegression g=new GearRegression(false);
+  g.run.v.limits.put("UI_CONFIRM",TapArea.centers(643,345,231,320,179,66).limit("UI_CONFIRM"));
+  g.frame("SC_GEAR",450,805,423,true,0);
+  g.frame("SC_GEAR",450,805,423,true,0);
+  g.show("SC_GEAR",0);
+  g.show("SC_GEAR",1);
+  g.show("SC_CONTRACT",1);
+  g.show("SC_CONTRACT",2);
+  g.show("SC_CONTRACT",2);
+  g.show("SC_CONTRACT",2);
+  require(g.gearConfirmed&&g.contractConfirmed,"both confirmations must latch");
+  System.out.println("Gear and contract confirmation passed ("+scenarios+" offline scenarios)");
  }
 }
 
@@ -1110,11 +1221,13 @@ class IBinder {
  boolean uncertain,independent,lostReply;
  // This deliberately does not execute the command or interact with Android.
  final int[] deliveries=new int[2];
+ int lastX,lastY;
  void run(String... args){
   int side=Integer.parseInt(args[2])-101;
   deliveries[side]++;
   tappedMask|=1<<side;
-  switch(Integer.parseInt(args[4])){
+  lastX=Integer.parseInt(args[4]);lastY=Integer.parseInt(args[5]);
+  switch(lastX){
    case 43:bonusOpens++;break;
    case 53:if(Integer.parseInt(args[5])==326)packets++;break;
    case 741:if(Integer.parseInt(args[5])==423)mailConfirms++;break;
@@ -1167,7 +1280,9 @@ class Main implements SharedPreferences,SharedPreferences.Editor {
   return true;
  }
  /* Main dispatch */
- final Main ui=this,auto=this,login=this,frames=this,names=this,tasks=this;
+ final Main ui=this,auto=this,login=this,frames=this,names=this,tasks=this,hot=this;
+ DailyRules activeRules=DailyRules.DEFAULT;
+ DailyRules rules(){return activeRules;}
  java.util.concurrent.Executor work=Runnable::run;
  void post(Runnable r){r.run();}
  Runnable watchdog;
@@ -1273,7 +1388,7 @@ class Preparation {
  final long[] waitUntil=new long[2],explorationSeen=new long[2];
  final boolean[] bonusPressed=new boolean[2],bonusReady=new boolean[2],bonusOpen=new boolean[2];
  int presses;
- boolean press(int i,int x,int y){presses++;return true;}
+ boolean press(int i,int x,int y)throws Exception{presses++;return true;}
  volatile int enabling=-1;
  /* Bonus gate */
  final Object[] squads=new Object[2];
@@ -1293,20 +1408,37 @@ class Preparation {
  void hold(String msg,boolean first){throw new AssertionError(msg);}
  void menu(){throw new AssertionError();}
  boolean readyForFrame(int i,long now){return false;}
- void handle(int side,long now){throw new AssertionError();}
+ void handle(int side,long now)throws Exception{throw new AssertionError();}
 }
 class Point {final int x,y;Point(int x,int y){this.x=x;this.y=y;}}
 class Vision {
- static class Icon {Icon rgb=this;int cols(){return 1;}int rows(){return 1;}}
+ static class Icon {
+  TapArea taps=TapArea.centers(0,0,1280,720,1,1);
+  Icon rgb=this;int cols(){return 1;}int rows(){return 1;}}
  Map<String,Icon> icons=new HashMap<>();
  List<String> seen;
  DailyFinish.View view;
  void load(ByteBuffer ignored){}
  boolean blockedBy(String... labels){for(String k:labels)if(has(k,"WIDE_"+k))return true;return false;}
  boolean has(String... labels){for(String s:labels)if(seen.contains(s))return true;return false;}
+ final Map<String,TapArea> limits=new HashMap<>();
+ /* Tap limits */
+ Point gearOK;
+ int controlLight(String key){return has(key)?180:0;}
+ int targetLevel(int floor){return level();}
+ ArrayList<Integer> presetRows(){throw new AssertionError("unexpected row scan");}
+ boolean onlyPreset(int y,ArrayList<Integer> rows){throw new AssertionError();}
+ Point rowButton(int y){throw new AssertionError();}
+ /* Gear dialogs */
  Point find(String key){
   if(!has(key))return null;
-  icons.put(key,new Icon());
+  Icon icon=new Icon();
+  if(limits.containsKey(key))icon.taps=limits.get(key);
+  icons.put(key,icon);
+  if(gearOK!=null){
+   if(key.equals("UI_CONFIRM"))return gearOK;
+   if(key.equals("CANCEL_BUTTON"))return new Point(gearOK.x-230,gearOK.y);
+  }
   switch(key){
    case "I_ACCEPT":return new Point(714,42);
    case "MAX_CONFIRM":return new Point(741,423);
@@ -1334,10 +1466,10 @@ class Vision {
  boolean yardInactive(){return false;}
  boolean yardCanClaim(){return has("YARD_COMPLETE_TASKS");}
  Point dailyFortuneClose(){return has("FORTUNE")?new Point(871,107):null;}
- boolean maxLevelExtraction(){return false;}
- Point cardPackSkip(){return null;}
+ boolean maxLevelExtraction(){return has("VERIFIED_EXTRACTION");}
+ Point cardPackSkip(){return has("VERIFIED_SKIP")?new Point(1198,50):null;}
  Point cardPackClose(){return has("CARD_RESULT")&&!blockedBy("I_ACCEPT","AD_CLOSE_RED","UI_REWARD","UI_CONFIRM")?new Point(1186,74):null;}
- Point rightmostSixStar(){return null;}
+ Point rightmostSixStar(){return has("VERIFIED_SIX")?new Point(927,511):null;}
  Point leaveRoomConfirm(){return has("ROOM_LEAVE")?new Point(806,42):null;}
  int[] scores={100,100};
  boolean[] open={true,true};

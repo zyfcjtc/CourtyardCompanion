@@ -1,5 +1,9 @@
 package dev.y700.duallab;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import static dev.y700.duallab.LimitRegression.require;
 import static dev.y700.duallab.DailyFinish.View.*;
 
@@ -9,7 +13,9 @@ final class RecoveryRegression {
  private final int[] sent=r.input.deliveries;
  private final Tasks t=r.t;
  private static final String[] NOTE={"MAIN_SCROLL_CLOSE","YARD_NOTE"};
- RecoveryRegression(boolean hana){
+ RecoveryRegression(boolean hana){this(hana,DailyRules.DEFAULT);}
+ RecoveryRegression(boolean hana,DailyRules rules){
+  r.a.activeRules=rules;
   SystemClock.now=100000;
   RunPlan p=RunPlan.dailyOnly("daily","日常",3,RunPlan.dailyScope(0,900,"","",3));
   t.launch(new PlanManager.Approval(p,hana,false));
@@ -66,6 +72,19 @@ final class RecoveryRegression {
   f.sample(1,450,"CARD_RESULT","UI_BACK_RED");
   require(f.sent[1]==5&&f.sent[0]==1,"the verified card close may match the red X");
  }
+ static void flicker()throws IOException{
+  // A courtyard note and a back arrow are mutually exclusive in Vision. A daily
+  // tab that flickers in the presence of both navigation controls is possible.
+  String stock=new String(Files.readAllBytes(Paths.get("assets/daily.rules")),StandardCharsets.US_ASCII);
+  RecoveryRegression f=new RecoveryRegression(false,DailyRules.parse(
+      stock.replace("SELECT_DAILY 1","SELECT_DAILY 3").getBytes(StandardCharsets.US_ASCII)));
+  f.enter();
+  for(int i=0;i<15&&f.sent[0]==1;i++)
+   f.sample(0,i==0?1100:450,"TREE","YARD_PAGE","SPECIAL_TAB",i%2==0?"YARD_DAILY":"UNKNOWN");
+  require(f.sent[0]==2&&f.sent[1]==1,"a flickering tab must not suppress a stable tree forever");
+  for(int i=0;i<3;i++)f.sample(0,450,"TREE");
+  require(f.sent[0]==2,"only one recovery tap while waiting for arrival");
+ }
  static void tree(){
   RecoveryRegression f=new RecoveryRegression(false);
   f.sample(1,450,NOTE);f.sample(1,450,NOTE);f.ready(1);
@@ -96,11 +115,99 @@ final class RecoveryRegression {
   f.show(CLAIM,6000);f.show(CLAIM,450);
   require(f.r.input.claims==1&&f.sent[1]==1&&f.r.a.closes==0,"do not replay claims, alter peer or close");
  }
- public static void main(String[] args){
+ static void updatedRules()throws IOException{
+  String source=new String(Files.readAllBytes(Paths.get("assets/daily.rules")),StandardCharsets.US_ASCII);
+  byte[] update=source.replace("CLAIM CLAIM 2","CLAIM CLAIM 4")
+      .replace("CHECK_TAB WAIT","CHECK_TAB SELECT_TASK").getBytes(StandardCharsets.US_ASCII);
+  RecoveryRegression f=new RecoveryRegression(true,DailyRules.parse(update));
+  f.r.a.activeRules=DailyRules.DEFAULT; // A later update cannot change an active run.
+  f.enter();f.ready(1);f.ready(0);
+  f.show(ENTRY,1500);f.show(ENTRY,450);
+  f.show(CLAIM,1500);f.show(CLAIM,450);f.show(CLAIM,450);
+  require(f.r.input.claims==0,"new claim rule must be pinned at launch");
+  f.show(CLAIM,450);require(f.r.input.claims==1,"claim after four matches");
+  f.show(REWARD,1500);f.show(REWARD,450);
+  int before=f.sent[0];
+  f.show(REWARDS_TAB,1500);f.show(REWARDS_TAB,450);
+  f.show(REWARDS_TAB,5500);f.show(REWARDS_TAB,450);
+  f.show(CLAIM,1500);f.show(CLAIM,450);f.show(CLAIM,450);f.show(CLAIM,450);
+  require(f.sent[0]==before+1&&f.r.input.claims==1,"one tab selection, no second claim");
+  f.show(CLEAR,1500);f.show(CLEAR,450);
+  require(f.r.a.report.journal.chestOpened(0)&&!f.r.a.report.journal.hanaConfirmed(1)
+      &&f.r.a.closes==0&&f.t.running,"normal evidence gate remains in control");
+ }
+ static void yardRules()throws IOException{
+  String source=new String(Files.readAllBytes(Paths.get("assets/daily.rules")),StandardCharsets.US_ASCII);
+  byte[] update=source.replace("OPEN_NOTE 2 5000","OPEN_NOTE 3 7000")
+      .replace("SELECT_DAILY 1","SELECT_DAILY 2").replace("ONE_CLICK 1","ONE_CLICK 2")
+      .replace("CLOSE_FORTUNE 2","CLOSE_FORTUNE 3").replace("PICK_RIGHTMOST 1","PICK_RIGHTMOST 2")
+      .replace("EXTRACT 1","EXTRACT 2").replace("CLOSE_CARD 1","CLOSE_CARD 2")
+      .replace("SKIP_CARD 1","SKIP_CARD 2").getBytes(StandardCharsets.US_ASCII);
+  RecoveryRegression f=new RecoveryRegression(false,DailyRules.parse(update));
+  f.r.a.activeRules=DailyRules.DEFAULT;
+  f.r.both(400,NOTE);f.r.both(400,NOTE);
+  require(f.sent[0]==0&&f.sent[1]==0,"yard-only run must use the selected rules");
+  f.sample(1,100,"I_ACCEPT");f.r.both(400,NOTE);
+  require(f.sent[0]==1&&f.sent[1]==0,"interrupted peer must not inherit proof");
+  f.sample(1,250,NOTE);f.sample(1,250,NOTE);
+  require(f.sent[1]==1,"rebuild evidence on peer");
+  f.ready(1);
+  long before=f.t.deadline;
+  f.sample(0,3800,NOTE);f.sample(0,400,NOTE);f.sample(0,400,NOTE); // 6800 ms from owner dispatch
+  f.sample(0,200,NOTE);f.sample(0,400,NOTE);
+  require(f.sent[0]==1,"configured delay and full proof after delay");
+  f.sample(0,400,NOTE);f.sample(0,8000,NOTE);f.sample(0,400,NOTE);f.sample(0,400,NOTE);
+  require(f.sent[0]==2&&f.t.deadline==before,"one delayed entrance retry, no extension");
+  f.sample(0,500,"YARD_PAGE","YARD_DAILY","SPECIAL_TAB");
+  require(f.sent[0]==2,"tab sample");
+  f.sample(0,400,"YARD_PAGE","YARD_DAILY","SPECIAL_TAB");
+  f.sample(0,1100,"YARD_PAGE","YARD_COMPLETE_TASKS");
+  require(f.sent[0]==3,"tab selected, one-click still pending");
+  f.sample(0,400,"YARD_PAGE","YARD_COMPLETE_TASKS");
+  require(f.sent[0]==4,"one click only after confirming daily");
+  f.sample(0,2600,"SIX_PROMPT","VERIFIED_SIX");
+  f.sample(0,400,"SIX_PROMPT");f.sample(0,400,"SIX_PROMPT","VERIFIED_SIX");
+  require(f.sent[0]==4,"unverified six-star prompt interrupts evidence");
+  f.sample(0,400,"SIX_PROMPT","VERIFIED_SIX");
+  f.sample(0,1700,"SIX_PROMPT","VERIFIED_SIX");f.sample(0,400,"SIX_PROMPT","VERIFIED_SIX");
+  require(f.sent[0]==5,"rightmost once");
+  f.sample(0,400,"MAX_CONFIRM","VERIFIED_EXTRACTION");
+  f.sample(0,400,"MAX_CONFIRM");f.sample(0,400,"MAX_CONFIRM","VERIFIED_EXTRACTION");
+  require(f.sent[0]==5,"generic button cannot count as extraction");
+  f.sample(0,400,"MAX_CONFIRM","VERIFIED_EXTRACTION");
+  f.sample(0,1700,"MAX_CONFIRM","VERIFIED_EXTRACTION");f.sample(0,400,"MAX_CONFIRM","VERIFIED_EXTRACTION");
+  require(f.sent[0]==6,"single max-level confirmation");
+  f.sample(0,400,"VERIFIED_SKIP");f.sample(0,400,"VERIFIED_SKIP");
+  f.sample(0,1100,"CARD_RESULT","UI_BACK_RED");
+  require(f.sent[0]==7,"skip confirmed, result pending");
+  f.sample(0,400,"CARD_RESULT","UI_BACK_RED");
+  require(f.sent[0]==8,"verified card result only");
+  f.sample(0,1100,"FORTUNE");f.sample(0,400,"FORTUNE");
+  f.sample(0,1550,"FORTUNE");f.sample(0,400,"FORTUNE");
+  require(f.sent[0]==8,"fortune proof expires after 1500ms");
+  f.sample(0,400,"FORTUNE","YARD_SUCCESS_CLAIMED");
+  require(f.r.input.fortunes==1&&f.r.input.receipts==0,"new fortune threshold, no tap through");
+  f.sample(0,1100,"YARD_SUCCESS_CLAIMED");f.sample(0,1100,"MAIN_SCROLL_CLOSE");
+  require(f.r.input.receipts==1&&!f.t.running&&f.sent[1]==1,"receipt still required");
+  RecoveryRegression off=new RecoveryRegression(false,DailyRules.parse(
+      source.replace("OPEN_NOTE 2 5000","OPEN_NOTE 2 0").getBytes(StandardCharsets.US_ASCII)));
+  off.enter();
+  for(int n=0;n<10;n++)off.sample(0,1250,NOTE);
+  require(off.sent[0]==1,"entry retry disabled");
+  RecoveryRegression slow=new RecoveryRegression(false,DailyRules.parse(source.replace("SELECT_DAILY 1","SELECT_DAILY 6")
+      .replace("ONE_CLICK 1","ONE_CLICK 6").getBytes(StandardCharsets.US_ASCII)));
+  slow.enter();
+  for(int i=0;i<6;i++)slow.sample(0,i==0?1100:450,"YARD_PAGE","SPECIAL_TAB","YARD_DAILY","TREE");
+  for(int i=0;i<5;i++)slow.sample(0,i==0?1100:450,"YARD_PAGE","YARD_COMPLETE_TASKS","TREE");
+  require(slow.sent[0]==2,"do not recover via tree while confirming a valid daily action");
+  slow.sample(0,450,"YARD_PAGE","YARD_COMPLETE_TASKS","TREE");
+  require(slow.sent[0]==3,"confirm one click after six matches");
+ }
+ public static void main(String[] args)throws IOException{
   missed(0);missed(1);
   for(String blocked:new String[]{"UI_CONFIRM","I_ACCEPT","UI_REWARD","SHIFTED_NOTE","STOP","TIMEOUT"})
    cancelled(blocked);
-  tree();lateDaily();finishNavigation();
-  System.out.println("Daily recovery: independent retry, interruption, tree and finish navigation passed");
+  tree();flicker();lateDaily();finishNavigation();updatedRules();yardRules();
+  System.out.println("Daily recovery: independent retry, interruption, tree, finish navigation and pinned daily rules passed");
  }
 }

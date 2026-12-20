@@ -7,9 +7,11 @@ final class DailyFinish {
  enum View { UNKNOWN, MAP, YARD, SCROLL, BONUS, GOLD, RED, PACKET, MAIL_PROMPT, MAIL_REWARD,
              ENTRY, REWARDS_TAB, CLAIM, REWARD, CLEAR }
  enum Action { WAIT, TREE, OPEN, SHOW_BONUS, DISABLE_BONUS, HIDE_BONUS, OPEN_PACKET, CONFIRM_MAIL,
-               DISMISS_MAIL, ENTER, SELECT_TASK, CLAIM, DISMISS, BACK, COMPLETE }
- private enum Step { ARRIVE, MENU, OPENED, PANEL, CHECK_RED, MAIL_PROMPT, MAIL_REWARD, LIST, TASKS, POPUP, CHECK, RETURN }
- private static final long FRESH_MS=1650,RETRY_MS=5000;
+               DISMISS_MAIL, ENTER, SELECT_TASK, CLAIM, DISMISS, BACK, COMPLETE,
+               OPEN_NOTE, SELECT_DAILY, ONE_CLICK, PICK_RIGHTMOST, EXTRACT, CLOSE_FORTUNE, SKIP_CARD, CLOSE_CARD }
+ private enum Step { ARRIVE, MENU, OPENED, PANEL, CHECK_RED, MAIL_PROMPT, MAIL_REWARD, LIST, TASKS, POPUP, CHECK, RECHECK, RETURN }
+ private static final long FRESH_MS=1650;
+ private final DailyRules rules;
 
  final boolean hana,closeGames;
  final int dailyMask,bonusMask;
@@ -22,6 +24,10 @@ final class DailyFinish {
   this(hana,close,bonusMask,token,queue,service,u0,d0,u1,d1,3);
  }
  DailyFinish(boolean hana,boolean close,int bonusMask,int token,int queue,Object service,int u0,int d0,int u1,int d1,int dailyMask){
+  this(hana,close,bonusMask,token,queue,service,u0,d0,u1,d1,dailyMask,DailyRules.DEFAULT);
+ }
+ DailyFinish(boolean hana,boolean close,int bonusMask,int token,int queue,Object service,int u0,int d0,int u1,int d1,int dailyMask,DailyRules rules){
+  this.rules=rules;
   if(dailyMask!=1&&dailyMask!=3)throw new IllegalArgumentException("无效的日常参与账号");
   if((bonusMask&~dailyMask)!=0)throw new IllegalArgumentException("无效的御魂参与账号");
   this.dailyMask=dailyMask;
@@ -71,9 +77,9 @@ final class DailyFinish {
   Side s=sides[id];
   s.prior=null;
   if(s.retrying){s.retrying=false;return true;}
-  if((action==Action.TREE||action==Action.OPEN||action==Action.ENTER||action==Action.SELECT_TASK)
-      &&s.x>0&&s.y>0){
-   s.retry=action;s.retryAt=now+RETRY_MS;s.sentX=s.x;s.sentY=s.y;
+  DailyRules.Rule rule=rules.match(s.last,s.step==Step.RECHECK,s.progress,s.opened);
+  if(rule.retryMs>0&&rule.action==action&&s.x>0&&s.y>0){
+   s.retry=action;s.retryAt=now+rule.retryMs;s.sentX=s.x;s.sentY=s.y;
   }
   return false;
  }
@@ -121,7 +127,8 @@ final class DailyFinish {
   s.x=x;s.y=y;
   // Only count a stable, unobstructed Today page. Ignore numbers under the
   // receipt or while the claim is animating. An open chest proves the cap.
-  if(view==View.CLEAR&&(s.step==Step.LIST||s.step==Step.TASKS||s.step==Step.CHECK)){
+  boolean checking=s.step==Step.CHECK||s.step==Step.RECHECK;
+  if(view==View.CLEAR&&(s.step==Step.LIST||s.step==Step.TASKS||checking)){
    if(points<0||points>100)points=-1;
    if(open&&points>=0&&points<100){open=false;points=-1;}
    if(open)points=100;
@@ -130,7 +137,8 @@ final class DailyFinish {
   }
   s.last=view;s.seen=now;
   if(s.retry!=null&&now<s.retryAt)return Action.WAIT;
-  if(view==View.UNKNOWN||++s.count<2)return Action.WAIT;
+  DailyRules.Rule rule=rules.match(view,checking,s.progress,s.opened);
+  if(view==View.UNKNOWN||++s.count<rule.frames)return Action.WAIT;
   if(s.retry!=null){
    Action action=s.retry;
    s.retry=null;s.retrying=true;s.count=0;
@@ -138,49 +146,53 @@ final class DailyFinish {
   }
   if(view==View.PACKET){
    s.packetTapped=true;
-   return s.move(Step.MAIL_PROMPT,Action.OPEN_PACKET);
+   return s.move(Step.MAIL_PROMPT,rule.action);
   }
   boolean yard=view==View.YARD||view==View.SCROLL||view==View.ENTRY||view==View.BONUS;
   boolean menu=hana||needsBonus(id);
   switch(s.step){
    case ARRIVE:
-    if(view==View.MAP)return s.move(menu?Step.MENU:Step.RETURN,Action.TREE);
+    if(view==View.MAP)return s.move(menu?Step.MENU:Step.RETURN,rule.action);
     if(!yard)return Action.WAIT;
     if(!menu){s.step=Step.RETURN;break;}
     s.step=Step.MENU;
     // A completed daily without battle can already be in the expanded yard.
    case MENU:
-    if(view==View.SCROLL)return s.move(Step.OPENED,Action.OPEN);
+    if(view==View.SCROLL)return s.move(Step.OPENED,rule.action);
    case OPENED:
-    if(needsBonus(id)&&view==View.BONUS)return s.move(Step.PANEL,Action.SHOW_BONUS);
-    if(hana&&!bonusPending()&&view==View.ENTRY)return s.move(Step.LIST,Action.ENTER);
+    if(needsBonus(id)&&view==View.BONUS)return s.move(Step.PANEL,rule.action);
+    if(hana&&!bonusPending()&&view==View.ENTRY)return s.move(Step.LIST,rule.action);
     return Action.WAIT;
    case PANEL:
-    if(view==View.GOLD)return s.move(Step.CHECK_RED,Action.DISABLE_BONUS);
+    if(view==View.GOLD)return s.move(Step.CHECK_RED,rule.action);
     // Already red: do not toggle. After a tap never send a second one.
    case CHECK_RED:
     if(view!=View.RED)return Action.WAIT;
     pendingBonus&=~(1<<id);
-    return s.move(hana?Step.MENU:Step.RETURN,Action.HIDE_BONUS);
+    return s.move(hana?Step.MENU:Step.RETURN,rule.action);
    case MAIL_PROMPT:
-    if(view==View.MAIL_PROMPT)return s.move(Step.MAIL_REWARD,Action.CONFIRM_MAIL);
+    if(view==View.MAIL_PROMPT)return s.move(Step.MAIL_REWARD,rule.action);
     return Action.WAIT;
    case MAIL_REWARD:
     // The yard can flash briefly before the mail receipt. Recheck the scroll only after dismissal.
-    if(view==View.MAIL_REWARD)return s.move(Step.MENU,Action.DISMISS_MAIL);
+    if(view==View.MAIL_REWARD)return s.move(Step.MENU,rule.action);
     return Action.WAIT;
    case LIST:
-    if(view==View.REWARDS_TAB)return s.move(Step.TASKS,Action.SELECT_TASK);
+    if(view==View.REWARDS_TAB)return s.move(Step.TASKS,rule.action);
     // The game can also open directly on the task list.
    case TASKS:
-    if(view==View.CLAIM)return s.move(Step.POPUP,Action.CLAIM);
-    if(view==View.CLEAR&&s.count>=3)return leaveToday(s);
+    if(view==View.CLAIM)return s.move(Step.POPUP,rule.action);
+    if(view==View.CLEAR)return s.move(Step.RETURN,rule.action);
     return Action.WAIT;
    case POPUP:
-    if(view==View.REWARD){s.reward=true;return s.move(Step.CHECK,Action.DISMISS);}
+    if(view==View.REWARD){s.reward=true;return s.move(Step.CHECK,rule.action);}
     return Action.WAIT;
    case CHECK:
-    if(view==View.CLEAR)return leaveToday(s);
+    // Some versions return to the rewards tab after the receipt. An opt-in
+    // navigation may select Today once, but can never reopen the claim step.
+    if(view==View.REWARDS_TAB&&rule.action==Action.SELECT_TASK)return s.move(Step.RECHECK,rule.action);
+   case RECHECK:
+    if(view==View.CLEAR)return s.move(Step.RETURN,rule.action);
     return Action.WAIT;
    case RETURN:
     if(!yard)return Action.WAIT;
@@ -188,10 +200,5 @@ final class DailyFinish {
   }
   s.home=now;
   return ready(now)?Action.COMPLETE:Action.WAIT;
- }
- private Action leaveToday(Side s){
-  // Give a late lid animation or an updating score time to settle.
-  if(!s.opened&&s.count<(s.progress<0||s.progress==100?6:3))return Action.WAIT;
-  return s.move(Step.RETURN,Action.BACK);
  }
 }

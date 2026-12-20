@@ -13,7 +13,9 @@ final class Frames {
 
  Frames(Main owner){a=owner;}
  Vision vision()throws IOException{
-  if(vision==null)vision=new Vision(a.getAssets());
+  AssetSource source=a.hot.source();
+  if(vision!=null&&vision.assets!=source){vision.close();vision=null;}
+  if(vision==null)vision=new Vision(source);
   return vision;
  }
  void releaseIfIdle(){

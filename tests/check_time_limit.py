@@ -65,8 +65,19 @@ def main():
     fixture = fixture.replace("/* Invitation flow */", pair_steps + incoming + acceptance)
     prep = read("src/Preparation.java")
     fixture = fixture.replace("/* Bonus gate */", prep[prep.index(" void checkBonus("):prep.index(" void navigate(")])
-    deps = ("RunPlan RunSteps Battle BattleLimit Renewal DailyFinish YardDaily YardRecovery "
-            "TouchTargets PanelPolicy RunJournal RunReport RunHistory EntryWindow EntryPatch EntryAnchors").split()
+    # Compile the entire GEAR case, including the reset on a missing dialog.
+    gear = (prep[prep.index(" volatile int action,side;"):prep.index(" int nextRead,")]
+            + prep[prep.index(" boolean valid()"):prep.index(" String gearSummary(")]
+            + prep[prep.index(" boolean press("):prep.index(" void createRoom(")]
+            + prep[prep.index(" void handle("):prep.index("  if(action==PAIR)")]
+            + prep[prep.index("  if(action==GEAR){"):prep.index("  if(action==NAV){navigate(")] + " }\n")
+    vision = read("src/Vision.java")
+    fixture = fixture.replace("/* Tap limits */", vision[vision.index(" Point tapPoint("):vision.index(" Point find(")])
+    dialogs = (vision[vision.index(" boolean contractPrompt("):vision.index(" boolean dungeon(")]
+               + vision[vision.index(" boolean gearDialog("):vision.index(" boolean presetClosed(")])
+    fixture = fixture.replace("/* Gear handler */", gear).replace("/* Gear dialogs */", dialogs)
+    deps = ("RunPlan RunSteps Battle BattleLimit Renewal DailyFinish DailyRules YardDaily YardRecovery "
+            "AssetSource TouchTargets PanelPolicy RunJournal RunReport RunHistory EntryWindow EntryPatch EntryAnchors").split()
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as folder:
         out = Path(folder)
@@ -78,8 +89,8 @@ def main():
                         "-classpath", out, out / "Tasks.java", out / "DailyLane.java", out / "LimitRegression.java",
                         ROOT / "tests/SharedPreferences.java", ROOT / "tests/RecoveryRegression.java", out / "EntryDispatchRegression.java",
                         *(ROOT / f"src/{name}.java" for name in deps)], check=True)
-        for suite in ("LimitRegression", "EntryDispatchRegression", "RecoveryRegression"):
-            subprocess.run([tool("java"), "-cp", out, "dev.y700.duallab." + suite], check=True)
+        for suite in ("LimitRegression", "GearRegression", "EntryDispatchRegression", "RecoveryRegression"):
+            subprocess.run([tool("java"), "-cp", out, "dev.y700.duallab." + suite], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

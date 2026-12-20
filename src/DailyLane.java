@@ -2,6 +2,7 @@ package dev.y700.duallab;
 import android.graphics.Point;
 import android.os.SystemClock;
 import android.util.Log;
+import dev.y700.duallab.DailyRules.Event;
 
 /** Courtyard state for exactly one participant. Cross-account handoff stays in Tasks. */
 final class DailyLane {
@@ -14,14 +15,27 @@ final class DailyLane {
  private volatile int state=LIST;
  private int tries,tabTaps;
  private boolean sixChosen,maxConfirmed,fortuneClosed;
- private long fortuneAt,entryRetryAt;
+ private final DailyRules rules;
+ private long sampleAt,entryRetryAt;
+ private int frame,matched,streak;
  private int entryX,entryY;
  private boolean entryRetried;
  private final YardDaily yard=new YardDaily();
  private final YardRecovery recovery=new YardRecovery();
- private final TouchTargets.Confirmation note=new TouchTargets.Confirmation();
- DailyLane(Tasks task,Tasks.Lane lane){
-  this.task=task;this.lane=lane;id=lane.id;who=lane.who;
+ private final TouchTargets.Confirmation proof=new TouchTargets.Confirmation();
+ DailyLane(Tasks task,Tasks.Lane lane,DailyRules rules){
+  this.task=task;this.lane=lane;id=lane.id;who=lane.who;this.rules=rules;
+ }
+ // Count only adjacent observations by the same participant at the same step.
+ // Each observation must first pass the fixed detector, including its overlay veto.
+ private boolean ready(Event event,long now,Point target){
+  if(target==null||!task.fresh())return false;
+  boolean same=proof.ready(now,state,event.ordinal(),target.x,target.y);
+  if(event==Event.FORTUNE&&(sampleAt<=0||now-sampleAt>1500))same=false;
+  streak=same&&matched+1==frame?streak+1:1;
+  matched=frame;sampleAt=now;
+  if(streak<rules.row(event).frames)return false;
+  streak=0;return true;
  }
  boolean done(){return state==DONE;}
  boolean verified(){return done()&&yard.verified();}
@@ -29,7 +43,7 @@ final class DailyLane {
  String summary(){return yard.summary();}
  void go(int s){
   if(s>state)task.advanced(SystemClock.elapsedRealtime());
-  note.reset();entryRetryAt=0;recovery.clear();state=s;tries=0;task.a.note("日常 · "+task.progress());
+  proof.reset();entryRetryAt=0;recovery.clear();state=s;tries=0;task.a.note("日常 · "+task.progress());
  }
  void returnedHome(long now){
   if(!task.fresh())return;
@@ -48,10 +62,10 @@ final class DailyLane {
   if(entryRetryAt==0)return;
   Point same=v.dailyNote();
   if(same==null||Math.abs(same.x-entryX)>4||Math.abs(same.y-entryY)>4){
-   entryRetryAt=0;note.reset();return;
+   entryRetryAt=0;proof.reset();return;
   }
   if(now<entryRetryAt||!task.fresh()||now>=task.deadline)return;
-  if(!note.ready(now,CLAIM,0,same.x,same.y))return;
+  if(!ready(Event.YARD_NOTE,now,same))return;
   entryRetryAt=0;entryRetried=true;
   if(lane.tap("YARD_NOTE",same.x,same.y))
    task.a.note(who+" · 庭院事务入口未打开，重试 1/1");
@@ -59,15 +73,19 @@ final class DailyLane {
  void step(long now)throws Exception{
   Vision v=task.v;
   if(state==DONE||now>=task.deadline)return;
+  frame++;
   if(recovery.expired(now)){task.stop(who+" · 未确认回到庭院，日常已停止");return;}
   // The card result's own close button also matches the generic red X.
   // Only the verified card title, corner and cross may bypass that veto.
   if(state==RESULT&&!recovery.waiting()){
    Point close=v.cardPackClose();
-   if(close!=null){lane.tap("关闭万华牌展示",close.x,close.y);return;}
+   if(close!=null){
+    if(ready(Event.CARD_RESULT,now,close))lane.tap("关闭万华牌展示",close.x,close.y);
+    return;
+   }
   }
   if(v.blockedBy("I_ACCEPT","AD_CLOSE_RED","UI_BACK_RED")){
-   entryRetryAt=0;note.reset();recovery.clear();fortuneAt=0;
+   entryRetryAt=0;proof.reset();recovery.clear();
    return;
   }
   if(recovery.waiting()){
@@ -79,7 +97,7 @@ final class DailyLane {
   if(state==CLAIM||state==RESULT){
    Point right=v.rightmostSixStar();
    if(right!=null){
-    if(!sixChosen&&lane.tap("六星御魂选择最右项",right.x,right.y)){
+    if(!sixChosen&&ready(Event.SIX_PROMPT,now,right)&&lane.tap("六星御魂选择最右项",right.x,right.y)){
      sixChosen=true;go(RESULT);lane.after+=550;
     }
     return;
@@ -90,11 +108,11 @@ final class DailyLane {
     if(v.has("YARD_PAGE"))go(CLAIM);
     else{
      Point entry=v.dailyNote();
-     if(entry==null||!task.fresh())note.reset();
-     else if(note.ready(now,LIST,0,entry.x,entry.y)&&lane.tap("YARD_NOTE",entry.x,entry.y)){
+     if(ready(Event.YARD_NOTE,now,entry)&&lane.tap("YARD_NOTE",entry.x,entry.y)){
       go(CLAIM);
       entryX=entry.x;entryY=entry.y;
-      if(!entryRetried)entryRetryAt=SystemClock.elapsedRealtime()+5000;
+      int delay=rules.row(Event.YARD_NOTE).retryMs;
+      if(!entryRetried&&delay>0)entryRetryAt=SystemClock.elapsedRealtime()+delay;
      }
     }
     break;
@@ -104,33 +122,38 @@ final class DailyLane {
     if(!v.dailyTabLit()){
      Point tab=v.find("YARD_DAILY");
      if(tabTaps<3&&tab!=null&&tab.x<1175&&!v.has("SIX_PROMPT","UI_REWARD","UI_CONFIRM")
-         &&lane.click("YARD_DAILY"))tabTaps++;
+         &&ready(Event.YARD_DAILY,now,tab)&&lane.click("YARD_DAILY"))tabTaps++;
      break;
     }
     if(v.yardInactive()||v.has("YARD_NO_TASKS")){
      if(!task.observed(id,RunReport.Fact.YARD_EMPTY))return;
      yard.noTasks();go(RESULT);break;
     }
-    if(v.yardCanClaim()&&lane.click("YARD_COMPLETE_TASKS")){go(RESULT);lane.after+=1500;}
+    if(v.yardCanClaim()&&ready(Event.YARD_COMPLETE,now,v.find("YARD_COMPLETE_TASKS"))&&lane.click("YARD_COMPLETE_TASKS")){
+     go(RESULT);lane.after+=1500;
+    }
     break;
    case RESULT:
     // The fortune card covers the receipt. Its own X is distinct from the help and reward buttons.
     Point fortune=v.dailyFortuneClose();
     if(fortune!=null){
-     if(!fortuneClosed&&fortuneAt>0&&now>fortuneAt&&now-fortuneAt<=1500&&lane.tap("关闭每日一签",fortune.x,fortune.y)){
+     if(!fortuneClosed&&ready(Event.FORTUNE,now,fortune)&&lane.tap("关闭每日一签",fortune.x,fortune.y)){
       fortuneClosed=true;tries=0;
      }
-     fortuneAt=now;
      return;
     }
-    fortuneAt=0;
     if(v.has("SIX_PROMPT"))break;
     if(v.maxLevelExtraction()){
-     if(!maxConfirmed&&lane.click("MAX_CONFIRM")){maxConfirmed=true;tries=0;lane.after+=600;}
+     if(!maxConfirmed&&ready(Event.MAX_PROMPT,now,v.find("MAX_CONFIRM"))&&lane.click("MAX_CONFIRM")){
+      maxConfirmed=true;tries=0;lane.after+=600;
+     }
      return;
     }
     Point skip=v.cardPackSkip();
-    if(skip!=null){lane.tap("跳过万华牌动画",skip.x,skip.y);return;}
+    if(skip!=null){
+     if(ready(Event.CARD_SKIP,now,skip))lane.tap("跳过万华牌动画",skip.x,skip.y);
+     return;
+    }
     if(v.dailyYard()){returnedHome(now);return;}
     if(v.has("UI_REWARD")){lane.tap("庭院领奖",640,640);break;}
     if(v.has("YARD_SUCCESS_CLAIMED")&&lane.tap("庭院领取成功",640,687)){
@@ -151,6 +174,8 @@ final class DailyLane {
     }
     break;
   }
+  // Don't clear recovery evidence on a single flickering observation.
+  if(matched==frame&&streak>=2){recovery.clear();return;}
   if(tries>=8&&task.running&&task.phase==Tasks.DAILY&&recovery.available()&&lane.after<=now){
    Point tree=v.recoveryTree();
    if(recovery.observe(now,tree!=null)&&lane.tap("点树回庭院",tree.x,tree.y)){

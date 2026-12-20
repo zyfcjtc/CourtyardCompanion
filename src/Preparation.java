@@ -111,7 +111,7 @@ final class Preparation {
    if(v.gearNotice()){waitUntil[i]=now+600;return;}
    if(!verifyRow(i,true))return;
    // Solo requires the five-person deploy action. Teams select their smaller formations later.
-   Point button=solo()?v.find("SC_DEPLOY"):new Point(334,325);
+   Point button=solo()?v.tapPoint("SC_DEPLOY"):new Point(334,325);
    if(button==null||solo()&&v.has("SHORT")){hold(who+" · 单刷需选择完整五人队伍，未开战",false);return;}
    if(press(i,button.x,button.y)){closeRequested=true;deployed=false;tries[i]=0;waitUntil[i]=now+(solo()?200:1050);}
    return;
@@ -124,7 +124,7 @@ final class Preparation {
      " toast="+v.has("GEAR_SUCCESS")+" success="+success+" current="+current+" floor="+v.level());
    boolean contract=gearConfirmed&&!contractConfirmed&&v.contractPrompt(plan.level,cy);
    if(contract||!gearConfirmed&&dialog){
-    Point confirm=v.find("UI_CONFIRM");
+    Point confirm=v.tapPoint("UI_CONFIRM");
     if(confirm==null||!t.fresh()){confirmation.reset();return;}
     if(!confirmation.ready(now,contract?2:1,cy,confirm.x,confirm.y))return;
     if(press(i,confirm.x,confirm.y)){
@@ -278,8 +278,8 @@ final class Preparation {
     hold("无法确认房间为仅邀请，请手动检查并建房",false);return;
    }
    if(++privacyFrames<2)return;
-   Point create=v.find("ROOM_CREATE");
-   if(press(i,create.x,create.y)){buildStep++;t.deadline=now+18000;}
+   Point create=v.tapPoint("ROOM_CREATE");
+   if(create!=null&&press(i,create.x,create.y)){buildStep++;t.deadline=now+18000;}
   }else if(buildStep==4&&v.has("COOP")&&v.has("ADD_1")&&v.has("ADD_2")){
    if(!v.privateRoom()){if(++tries[i]>4)hold("无法核实不公开房间，未邀请",false);return;}
    Log.i(Main.TAG,"room created private=true");

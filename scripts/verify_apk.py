@@ -22,8 +22,8 @@ def check_inputs():
 
 
 def previous_code(version):
-    # Source archives and shallow clones may omit tags. v0.1.1 shipped build 2.
-    baseline = 2
+    # Source archives and shallow clones may omit tags. v0.2.0 shipped build 3.
+    baseline = 3
     if not (ROOT / ".git").exists():
         return baseline
 

@@ -68,6 +68,7 @@ final class ScrollReplay extends Replay {
   }
   if(floor>0){
    verify(("SC_FIRE"+d).equals(v.scrollFire(wanted))&&!v.picker(),"visible challenge");
+   verify(v.tapPoint("SC_FIRE"+d)!=null,"challenge within APK bounds");
    verify(v.presetClosed(wanted),"unobstructed challenge page");
    verify(!v.navigationBlocked(),"legitimate destination");
    if(name.equals("spiritLv3"))movedOverlay("UI_CONFIRM",665,449,360,()->v.scrollFire(wanted)!=null);
@@ -87,6 +88,7 @@ final class ScrollReplay extends Replay {
    int wrong=wanted==first?third:first;
    verify(!v.gearDialog(wrong)&&!v.contractPrompt(wrong,305),"wrong floor cannot confirm");
    if(transfer||contract){
+    verify(v.tapPoint("UI_CONFIRM")!=null,"confirmation within APK bounds");
     verify(v.navigationBlocked()&&v.recoveryTree()==null,"no navigation during confirmation");
     dimControl("UI_CONFIRM");
     verify(!v.gearDialog(wanted)&&!v.contractPrompt(wanted,305),"covered confirmation");

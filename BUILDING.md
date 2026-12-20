@@ -15,10 +15,11 @@ python3 scripts/prepare.py
 
 ## 构建与测试
 
-使用随仓库提供的 Gradle Wrapper。第一次运行 `bash build.sh` 会下载 Gradle 8.11.1、Android Gradle Plugin 8.9.2、Kotlin 2.1.20 和 AndroidX 依赖。版本见 [build.gradle](build.gradle)。已有依赖缓存时可使用 `CC_GRADLE_OFFLINE=1 bash build.sh` 离线构建。
+使用随仓库提供的 Gradle Wrapper。首次克隆后先运行 `bash gradlew --version`，编辑器测试会使用其中的 Kotlin 编译器。参与开发请看[贡献指南](CONTRIBUTING.md)。第一次运行 `bash build.sh` 会下载 Gradle 8.11.1、Android Gradle Plugin 8.9.2、Kotlin 2.1.20 和 AndroidX 依赖。版本见 [build.gradle](build.gradle)。已有依赖缓存时可使用 `CC_GRADLE_OFFLINE=1 bash build.sh` 离线构建。
 
 ```sh
 python3 scripts/prepare.py --offline
+bash gradlew --version
 python3 scripts/assets.py
 bash tests/run.sh
 bash build.sh
@@ -28,11 +29,19 @@ bash build.sh
 
 ### 仅检查界面
 
-准备好 Android SDK 和 JDK 环境变量后运行 `bash gradlew -PuiPreview=true assembleDebug`。生成的 `build/outputs/apk/debug/CourtyardCompanion-debug.apk` 使用独立包名 `dev.y700.duallab.preview` 和名称「庭院预览版」，模拟一组本体与分身。该包不会连接 Shizuku、启动游戏、检查更新或使用正式版的存储。预览包和普通调试包共用 Gradle 输出路径，安装前请核对 `output-metadata.json` 中的包名。
+将 `JAVA_HOME` 指向 JDK 17、`ANDROID_HOME` 指向已安装 Android 35 的 SDK 后运行 `bash gradlew -PuiPreview=true assembleDebug`。生成的 `build/outputs/apk/debug/CourtyardCompanion-debug.apk` 使用独立包名 `dev.y700.duallab.preview` 和名称「庭院预览版」，模拟一组本体与分身。该包不会连接 Shizuku、启动游戏、检查更新或使用正式版的存储。预览包和普通调试包共用 Gradle 输出路径，安装前请核对 `output-metadata.json` 中的包名。
 
 打开预览版默认跟随系统主题。在该包启动时可传入字符串参数 `layout`，用 `phone` 在平板中查看 360 × 800 dp 浅色窗口，用 `landscape` 请求横屏浅色界面。参数仅对独立预览包有效。Android Studio 的 Compose Preview 也提供横景和任务结果示例。
 
+### 检查资源更新
+
+完整版源码可用 `bash scripts/pack_data.sh --check` 离线检验资源的生成、签名与读取。该模式使用一次性测试密钥，不产生可发布的资源。调试包和正式包分别使用 `v1/test/b<构建号>/` 和 `v1/b<构建号>/`，未填资源公钥时仅使用内置素材。格式、兼容范围与单独的资源发布步骤见[资源更新说明](docs/hot-updates.md)。
+
+完整验收使用 `CC_REQUIRE_ASSETS=1 bash tests/run.sh`，此时缺少素材会直接失败。签名测试只在内存生成一次性密钥。使用 `python3 tests/replay.py --data-pack --scrolls out/v013` 可额外用签名解码后的素材回放。默认测试、打包检查和回放均不读取正式资源密钥。
+
 ### 发布完整 APK
+
+发布前请审查并提交拟发布的代码、构建配置与公钥。脚本会拒绝 Git 工作区中未提交的 `src/`、`res/`、`AndroidManifest.xml`、`build.gradle` 和 `scripts/resource-keys.properties` 变动。需要启用在线资源时，先确认正式资源公钥已填入 `stable=`。调试渠道应留空或使用另一把测试公钥。
 
 在准备好仓库内置素材和现有签名的环境中运行 `bash build.sh --release`。通过环境变量提供 `CC_KEYSTORE`（密钥库文件路径）、`CC_STORE_PASSWORD`（由本机安全注入的口令）和 `CC_CERT_SHA256`（可信旧版的签名证书 SHA-256，64 位小写十六进制）。不要把口令写入仓库或构建日志。此模式拒绝个人素材目录，不自动创建签名密钥，核对证书后才输出 `dist/CourtyardCompanion-full.apk`。
 

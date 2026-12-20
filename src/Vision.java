@@ -1,5 +1,5 @@
 package dev.y700.duallab;
-import android.content.res.AssetManager;
+import dev.y700.duallab.AssetSource.TapArea;
 import android.graphics.*;
 import java.io.*;
 import java.util.*;
@@ -13,7 +13,7 @@ import org.opencv.android.Utils;
 /** Owned by one recognition worker. Load, query and close on that worker. */
 final class Vision implements AutoCloseable {
  static { System.loadLibrary("opencv_java4"); }
- static class Icon { Mat rgb=new Mat();int x,y,w,h;double min; }
+ static class Icon { Mat rgb=new Mat();int x,y,w,h;double min;TapArea taps; }
  final Map<String,Icon> icons=new HashMap<>();
  final Mat frame=new Mat(),gray=new Mat(),scores=new Mat();
  final Map<String,Point> hits=new HashMap<>();
@@ -25,8 +25,10 @@ final class Vision implements AutoCloseable {
  private boolean grayReady,closed;
  private ArrayList<Integer> rows;
  private Boolean noSelection;
- Vision(AssetManager assets)throws IOException{
-  try{read(assets);}
+ final AssetSource assets;
+ Vision(AssetSource assets)throws IOException{
+  this.assets=assets;
+  try{read();}
   catch(IOException|RuntimeException|Error failure){close();throw failure;}
  }
  private Icon icon(String name){
@@ -34,7 +36,7 @@ final class Vision implements AutoCloseable {
   if(previous!=null)previous.rgb.release();
   return b;
  }
- private void read(AssetManager assets)throws IOException{
+ private void read()throws IOException{
   try(BufferedReader r=new BufferedReader(new InputStreamReader(assets.open("templates.txt")))){
    for(String line;(line=r.readLine())!=null;){
     String[] f=line.split(" +"),a=f[1].split(",");
@@ -52,11 +54,19 @@ final class Vision implements AutoCloseable {
    while(d.available()>0){
     String name=d.readUTF();
     int x=d.readInt(),y=d.readInt(),w=d.readInt(),h=d.readInt(),dx=d.readInt(),dy=d.readInt();
-    Icon b=icon(name);b.min=d.readDouble();
+    Icon b=icon(name);b.min=Math.max(.75,d.readDouble());
     b.x=x-dx;b.y=y-dy;b.w=w+2*dx;b.h=h+2*dy;
     byte[] pixels=new byte[w*h];d.readFully(pixels);
     b.rgb.create(h,w,CvType.CV_8UC1);b.rgb.put(0,0,pixels);
    }
+  }
+  for(Map.Entry<String,Icon> entry:icons.entrySet()){
+   String key=entry.getKey();
+   if(!TapArea.guarded(key))continue;
+   Icon b=entry.getValue();
+   TapArea actual=TapArea.centers(b.x,b.y,b.w,b.h,b.rgb.cols(),b.rgb.rows());
+   b.taps=assets.tapLimit(key,actual.limit(key));
+   if(b.taps==null||!b.taps.contains(actual))throw new IOException("控件超出内置范围 "+key);
   }
   Icon yard=icons.get("YARD_NOTE");
   if(yard!=null)for(int i=0;i<yardNotes.length;i++){
@@ -85,12 +95,22 @@ final class Vision implements AutoCloseable {
   if(!grayReady){Imgproc.cvtColor(frame,gray,Imgproc.COLOR_RGB2GRAY);grayReady=true;}
   return gray;
  }
+ // Recognition (including an overlay veto) must still see an unsafe match.
+ // Only the final touch is gated. Offsets belong to the APK, never to the pack.
+ Point tapPoint(String key){return checkedTap(key,find(key));}
+ Point checkedTap(String key,Point p){return checkedTap(key,p,0,0);}
+ Point checkedTap(String key,Point p,int dx,int dy){
+  if(p==null||p.x<0||p.x>=1280||p.y<0||p.y>=720)return null;
+  if(!TapArea.guarded(key))return p;
+  Icon b=icons.get(key);
+  return b!=null&&b.taps!=null&&b.taps.contains(p.x-dx,p.y-dy)?p:null;
+ }
  Point find(String n){
   if(hits.containsKey(n))return hits.get(n);
   Icon b=icons.get(n);
   if(b==null)return null; // Older local packs can omit scroll controls.
-  int x=Math.max(0,b.x-12),y=Math.max(0,b.y-12);
-  int endX=Math.min(1280,b.x+b.w+12),endY=Math.min(720,b.y+b.h+12);
+  int x=Math.max(0,b.x-TapArea.PAD),y=Math.max(0,b.y-TapArea.PAD);
+  int endX=Math.min(1280,b.x+b.w+TapArea.PAD),endY=Math.min(720,b.y+b.h+TapArea.PAD);
   if(n.equals("DAILY_PACKET")){x=0;y=350;endX=640;endY=630;}
   if(n.equals("MAIN_GOTO_EXPLORATION_1")){x=470;y=65;endX=820;endY=240;}
   if(n.equals("MAIN_GOTO_MALL")||n.equals("MAIN_GOTO_FRIENDS")){x=160;y=570;endX=1250;endY=715;}
@@ -152,7 +172,7 @@ final class Vision implements AutoCloseable {
  }
  private boolean wider(String key,int x,int y,int right,int bottom){
   Icon b=icons.get(key);
-  if(b==null||b.x-12<=x&&b.y-12<=y&&b.x+b.w+12>=right&&b.y+b.h+12>=bottom)return false;
+  if(b==null||b.x-TapArea.PAD<=x&&b.y-TapArea.PAD<=y&&b.x+b.w+TapArea.PAD>=right&&b.y+b.h+TapArea.PAD>=bottom)return false;
   if(b.rgb.cols()>right-x||b.rgb.rows()>bottom-y)return false;
   Boolean cached=wideHits.get(key);
   if(cached!=null)return cached;
@@ -443,7 +463,7 @@ final class Vision implements AutoCloseable {
    }finally{region.release();}
    last=p;
   }
-  return last;
+  return checkedTap("SIX_RIGHT",last);
  }
  boolean dailyYard(){
   if(!has("LANTERN"))return yardByControls();
@@ -517,13 +537,15 @@ final class Vision implements AutoCloseable {
  }
  Point soulBonusToggle(){
   if(soulBonusState()!=1)return null;
-  Point ticket=find("SOUL_TALISMAN");
-  return new Point(ticket.x+474,ticket.y+1);
+  return bonusSwitch();
  }
  Point soulBonusEnable(){
   if(soulBonusState()!=0)return null;
+  return bonusSwitch();
+ }
+ private Point bonusSwitch(){
   Point ticket=find("SOUL_TALISMAN");
-  return new Point(ticket.x+474,ticket.y+1);
+  return checkedTap("SOUL_TALISMAN",new Point(ticket.x+474,ticket.y+1),474,1);
  }
  private Point hanaMenuLabel(){
   // Read the label between the two adjacent entries, ignoring its illustration and red dot.
@@ -636,13 +658,14 @@ final class Vision implements AutoCloseable {
   return lid>=46&&hollow>=62&&left>=22&&right>=24;
  }
  Point hanaClaim(){
-  return hanaToday()&&controlLight("HANA_CLAIM")>=155?find("HANA_CLAIM"):null;
+  return hanaToday()&&controlLight("HANA_CLAIM")>=155?tapPoint("HANA_CLAIM"):null;
  }
  boolean hanaClaimed(){
   // Require a visible first-row navigation button and a clear Today tab.
   // A missing claim template alone could mean an animation or a new skin.
   if(!hanaToday()||has("HANA_CLAIM")||!aligned("HANA_FIRST_GO")||controlLight("HANA_FIRST_GO")<95)return false;
   Point today=find("HANA_TODAY");
+  if(today.y<26||today.x+113>frame.cols())return false;
   Mat badge=frame.submat(today.y-26,today.y-16,today.x+103,today.x+113);
   try{double[] c=Core.mean(badge).val;return c[0]-c[1]<60;}
   finally{badge.release();}
@@ -960,7 +983,7 @@ final class Vision implements AutoCloseable {
       ||Math.abs(ok.x-cancel.x-236)>5||Math.abs(ok.y-cancel.y)>3
       ||Math.abs(ok.x-title.x-121)>5||Math.abs(ok.y-title.y-124)>5)return null;
   Mat text=gray().submat(title.y-15,title.y+16,title.x-130,title.x+130);
-  try{return Core.mean(text).val[0]>=150?ok:null;}
+  try{return Core.mean(text).val[0]>=150?checkedTap("YES_BUTTON",ok):null;}
   finally{text.release();}
  }
  // The broad room search tolerates other layouts. Only an intact title at

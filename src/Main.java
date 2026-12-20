@@ -18,9 +18,10 @@ public class Main extends androidx.activity.ComponentActivity implements Service
  final HandlerThread capture=new HandlerThread("frames");
  final Handler ui=new Handler(Looper.getMainLooper());
  volatile IBinder bridge;
- volatile boolean visible,active,closing,disposed,retiring;
+ volatile boolean visible,active,closing,disposed,retiring,loadingResources;
  Hub hub;
  AppUpdates updates;
+ HotUpdates hot;
  PanelRun panelRun;
  private PowerManager power;
  private KeyguardManager keys;
@@ -35,7 +36,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   }
  };
  boolean interactiveUnlocked(){return power.isInteractive()&&!keys.isKeyguardLocked();}
- boolean canAutomate(){return !uiPreview&&!disposed&&!closing&&interactiveUnlocked();}
+ boolean canAutomate(){return !uiPreview&&!loadingResources&&!disposed&&!closing&&interactiveUnlocked();}
  void openPreview(){if(hub!=null)hub.preview();}
 
  volatile int limit=30,queue;
@@ -348,6 +349,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
  }
  void openSet(int mask,boolean test){
   if(uiPreview){plans.toast("界面预览不会启动游戏");return;}
+  if(loadingResources){plans.toast("正在读取本机资源，请稍后重试");return;}
   if(!canAutomate()||!visible||retiring){note("请等所有画面结束后再启动");return;}
   if(bridge==null){connect(true);return;}
   if(opening||bot!=null&&bot.running||login.busy()||auto.busy()){note("请先结束任务或等待启动完成");return;}
@@ -446,10 +448,12 @@ public class Main extends androidx.activity.ComponentActivity implements Service
 
   panelRun=new PanelRun(this);
   previewPanel=new PreviewPanel(this);
+  hot=new HotUpdates(this);
   hub=new Hub(this,previewPanel);
   updates=new AppUpdates(this,hub.version());
   setContentView(hub.base);
   Keep.attach(this);
+  hot.restore();
   hub.show(Hub.HOME);
   if(uiPreview){
    // A separate, unprivileged design build. No service listener or game launch.
@@ -501,7 +505,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
  @Override public void onWindowFocusChanged(boolean focused){
   super.onWindowFocusChanged(focused);
   if(hub==null||disposed)return;
-  if(focused){hub.refresh();if(updates!=null)updates.schedule();}
+  if(focused){hub.refresh();if(updates!=null)updates.schedule();hot.schedule();}
   else if(panelRun.off())panelRun.restore();
   if(active)Keep.update(this);
  }
@@ -527,7 +531,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   else if(hub.tab!=Hub.HOME)hub.show(Hub.HOME);else moveTaskToBack(true);
  }
  @Override protected void onDestroy(){
-  disposed=true;updates.destroy();panelRun.destroy();unregisterReceiver(off);Keep.detach(this);hub.dispose();ui.removeCallbacks(meter);
+  disposed=true;hot.destroy();updates.destroy();panelRun.destroy();unregisterReceiver(off);Keep.detach(this);hub.dispose();ui.removeCallbacks(meter);
   if(!uiPreview){Shizuku.removeBinderReceivedListener(ready);Shizuku.removeRequestPermissionResultListener(perm);}
   stopBoth();
   // stopBoth queues the display releases before the last capture callback.

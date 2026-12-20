@@ -13,6 +13,23 @@ ICON_SHA256 = "b4d5c363f3b01680861229f2f912ec18f1ff035d7e3661290285daddc817a512"
 WRAPPER = "gradle/wrapper/gradle-wrapper.jar"
 WRAPPER_SHA256 = "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046"
 FILES = (
+    "CONTRIBUTING.md", "SECURITY.md", "docs/contributing-assets.md",
+    ".github/workflows/pr.yml", ".github/pull_request_template.md",
+    ".github/ISSUE_TEMPLATE/bug.md", ".github/ISSUE_TEMPLATE/feature.md",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    "scripts/resource-keys.properties",
+    "scripts/data_baseline.py",
+    "tests/DataChannelTest.java",
+    "tests/ResourceKeysTest.java",
+    "tests/check_hot_updates.py",
+    "tests/HotUpdatesRegression.java",
+    "tests/test_data_publisher.py",
+    "src/AssetSource.java", "src/AssetCheck.java", "src/DailyRules.java",
+    "src/DataPack.java", "src/DataChannel.java", "src/DataStore.java",
+    "src/HotUpdates.java", "tests/check_update_installer.py", "tests/UpdateInstallerRegression.java",
+    "tests/AssetCheckTest.java", "tests/DailyRulesTest.java", "tests/DataStoreTest.java",
+    "scripts/PackData.java", "scripts/pack_data.sh",
+    "assets/daily.rules", "docs/hot-updates.md",
     "gradlew", "gradlew.bat", "settings.gradle", "build.gradle", "gradle.properties",
     "gradle/wrapper/gradle-wrapper.properties", "docs/compose-plan.md",
     "src/Courtyard.kt", "src/Home.kt", "src/PlanEditor.kt", "src/Records.kt",

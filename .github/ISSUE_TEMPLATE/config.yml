@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全问题与隐私泄露
+    url: https://github.com/zyfcjtc/CourtyardCompanion/blob/main/SECURITY.md
+    about: 先查看私下反馈方式，避免在公开 Issue 中披露敏感信息。

@@ -62,6 +62,7 @@ final class DirectStartRegression {
   reject(a->a.dashboard.current=null,"no inventory");
   interrupted(a->a.dashboard.current=null,"refresh pending");
   reject(a->a.slots[1].user=0,"duplicate users");
+  reject(a->a.loadingResources=true,"cold resource restore pending");
   reject(a->a.templates=false,"missing templates");
   reject(a->a.bridge=null,"no service");
   interrupted(a->a.bot.generation++,"old generation");
@@ -460,7 +461,7 @@ final class Main {
  static final class Login {boolean busy;boolean busy(){return busy;}}
  final Login login=new Login();
  boolean disposed,closing,retiring,opening,testing,active=true,visible=true,templates=true,unlocked=true;
- boolean uiPreview,focused=true,interactive=true;
+ boolean loadingResources,uiPreview,focused=true,interactive=true;
  Bridge bridge=new Bridge();
  final class Power {boolean isInteractive(){return interactive;}}
  final class Keys {boolean isKeyguardLocked(){return !unlocked;}}

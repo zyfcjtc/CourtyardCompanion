@@ -44,7 +44,7 @@ assemble() (
 if [[ $# -eq 1 ]]; then
     # Source archives have no Git history. Gradle still checks their file list.
     if [[ -e .git ]]; then
-        changes="$(git --no-optional-locks status --porcelain --untracked-files=all -- src res AndroidManifest.xml build.gradle)"
+        changes="$(git --no-optional-locks status --porcelain --untracked-files=all -- src res AndroidManifest.xml build.gradle scripts/resource-keys.properties)"
         if [[ -n "$changes" ]]; then
             echo '发布输入有未提交改动，已停止打包。' >&2
             exit 1

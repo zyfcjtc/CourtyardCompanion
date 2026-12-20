@@ -109,7 +109,7 @@ final class Pairing {
       ||!target.text.equals(a.names.reader().friend(v.frame,slot.x,slot.y))){
     stable=0;if(++errors>=6)stop("无法确认只勾选了本次队员，未发送邀请");return;
    }
-   if(++stable>=2&&press(id,"向已核对队员发送邀请",v.find("INVITE_ENSURE"))){
+   if(++stable>=2&&press(id,"向已核对队员发送邀请",v.tapPoint("INVITE_ENSURE"))){
     card.recycle();card=null;
     next(Step.INCOMING,now);t.deadline=expires;a.note("已邀请 · 核对队长昵称和副本");
    }
@@ -126,7 +126,8 @@ final class Pairing {
  boolean inviteReady()throws Exception{
   Point label=t.v.find("AGAIN");
   if(label==null)return false;
-  Point circle=new Point(label.x-66,label.y+57);
+  Point circle=t.v.checkedTap("AGAIN",new Point(label.x-66,label.y+57),-66,57);
+  if(circle==null)return false;
   int state=read(circle,25,25,checkPixels)?Renewal.circle(checkPixels):Renewal.UNKNOWN;
   if(state==Renewal.CHECKED){
    if(!inviteChecked)Log.i(Main.TAG,"default invite checked");
@@ -164,7 +165,9 @@ final class Pairing {
   if(!again&&firstRetried&&!sameSession()){stop("实例已变化，未重新接邀");return false;}
   long limit=Math.min(Math.min(expires,banner.deadline()),Math.min(t.timer.deadline(),t.deadline));
   String action=useDefault?"选择默认接受邀请":again?"接受匹配的续邀":"接受已核对的邀请";
-  if(t.lanes[member].inviteTap(action,useDefault?gear:normal,limit)){
+  Point targetPoint=t.v.checkedTap("I_ACCEPT",useDefault?gear:normal,useDefault?94:0,0);
+  if(targetPoint==null){banner.resetMatch();return false;}
+  if(t.lanes[member].inviteTap(action,targetPoint,limit)){
    banner.clear();
    if(again)acceptChecked=useDefault;
    awaitingGear=useDefault;skipTapped=readyConfirmed=false;
@@ -213,7 +216,7 @@ final class Pairing {
     stop("未能确认默认接受和自动准备，请核对队伍");return true;
    }
    if(!prompt||readyConfirmed)return true;
-   Point ok=v.find("UI_CONFIRM");
+   Point ok=v.tapPoint("UI_CONFIRM");
    if(!near(v.find("AUTO_READY_PROMPT"),652,321)||!near(v.find("AUTO_READY_SKIP"),662,366)||
       !near(ok,754,440)||!near(v.find("YES_BUTTON"),762,439)||!near(v.find("CANCEL_BUTTON"),526,439)||
       v.has("AGAIN","GEAR_PROMPT","ROOM_LEAVE","UI_REWARD"))return true;

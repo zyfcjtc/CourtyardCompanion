@@ -43,7 +43,7 @@ final class AppUpdates {
   else if(pending!=null){open();offer(pending);}
  }
  void check(){
-  if(a.uiPreview){a.plans.toast("界面预览不检查更新");return;}
+  if(a.uiPreview){a.plans.toast("界面预览不检查应用更新");return;}
   if(a.disposed||dialog!=null)return;
   open();
   if(!checking)query();
@@ -52,12 +52,12 @@ final class AppUpdates {
   int id=operation;
   pending=null;checking=true;
   prefs.edit().putLong("last_check",System.currentTimeMillis()).apply();
-  if(dialog!=null)display("检查更新","正在查询 GitHub…",null,null);
+  if(dialog!=null)display("检查应用更新","正在检查应用版本…",null,null);
   worker.execute(()->{
    try{
     String json=UpdateDownload.metadata(UpdateDownload.LATEST);
     UpdateRelease found=UpdateJson.parse(json,current);
-    a.ui.post(()->result(id,found,json==null?"还没有正式发布的版本":"已是最新版本  "+current,false));
+    a.ui.post(()->result(id,found,json==null?"还没有正式发布的版本":"应用已是最新版本  "+current+(a.hot.enabled()?"。识图素材请单独检查。":""),false));
    }catch(IOException|RuntimeException e){
     a.ui.post(()->result(id,null,"无法获取有效版本信息，请检查网络或稍后重试。",true));
    }
@@ -74,7 +74,7 @@ final class AppUpdates {
   }
   if(!dialog.isShowing())return;
   if(found==null){
-   display("检查更新",message,failed?"重试":null,this::query);
+   display("检查应用更新",message,failed?"重试":null,this::query);
    return;
   }
   offer(found);
@@ -89,7 +89,7 @@ final class AppUpdates {
  private void open(){
   Hub h=a.hub;
   LinearLayout box=h.col();h.pad(box,24,12);
-  status=h.text("正在查询 GitHub…",16,Hub.WHITE);
+  status=h.text("正在检查应用版本…",16,Hub.WHITE);
   box.addView(status);
   progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
   progress.setMax(100);progress.setVisibility(View.GONE);
@@ -98,7 +98,7 @@ final class AppUpdates {
   notes.setPadding(0,h.dp(14),0,0);
   box.addView(notes);
   ScrollView body=new ScrollView(a);body.addView(box);
-  AlertDialog d=new AlertDialog.Builder(a).setTitle("检查更新").setView(body)
+  AlertDialog d=new AlertDialog.Builder(a).setTitle("检查应用更新").setView(body)
     .setNegativeButton("关闭",null).setPositiveButton("下载更新",null).create();
   dialog=d;
   d.setOnDismissListener(x->{
@@ -166,7 +166,7 @@ final class AppUpdates {
  }
  private void ready(){
   if(!idle()){
-   display("已下载 "+release.version,"请先结束任务和游戏预览，再回到设置检查更新。",null,null);
+   display("已下载 "+release.version,"请先结束任务和游戏预览，再回到设置检查应用更新。",null,null);
   }else if(!UpdateInstaller.allowed(a)){
    display("允许安装更新","安装包已通过校验。请在系统设置中允许庭院小助手安装应用，返回后再确认安装。","前往设置",()->launch(null));
   }else{

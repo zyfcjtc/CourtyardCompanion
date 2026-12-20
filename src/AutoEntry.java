@@ -61,7 +61,7 @@ final class AutoEntry {
   }
   if(!a.plans.hasOwner()||(participants&2)!=0&&!a.plans.hasPair()){a.note("请先连接 Shizuku 并检测实例");return;}
   if(!a.templates){a.note("缺少庭院识图素材，请手动进入");return;}
-  try(InputStream in=a.getAssets().open("entry.dat")){anchors=new EntryAnchors(in);}
+  try(InputStream in=a.hot.source().open("entry.dat")){anchors=new EntryAnchors(in);}
   catch(Exception missing){a.note("缺少入口识图素材，请手动进入或学习标题按钮");return;}
   Side[] sides=new Side[2];int need=0;
   try{

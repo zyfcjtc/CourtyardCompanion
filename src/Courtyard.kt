@@ -186,7 +186,14 @@ private fun Shell(h: Hub, revision: Int) {
                                                 Hub.OPTIONS -> SettingsScreen(h, wide, revision)
                                             }
                                         }
-                                        if (tab == Hub.HOME) HomeActions(h, options, revision)
+                                        if (tab == Hub.HOME) {
+                                            if (h.a.loadingResources) {
+                                                Button(enabled = false, onClick = {}, modifier = Modifier.fillMaxWidth()
+                                                    .padding(vertical = 10.dp).heightIn(min = 50.dp)) {
+                                                    Text("正在准备识图素材…")
+                                                }
+                                            } else HomeActions(h, options, revision)
+                                        }
                                     }
                                 }
                             }
@@ -252,7 +259,7 @@ private fun Header(h: Hub, tab: Int, short: Boolean, revision: Int) {
                 Spacer(Modifier.width(6.dp))
                 Text(if (h.a.uiPreview) "界面预览" else if (linked) "Shizuku 已连接" else "连接 Shizuku", color = tint)
             }
-        } else if (tab == Hub.OPTIONS) Quiet("v" + remember { h.version() })
+        }
     }
 }
 
@@ -309,20 +316,64 @@ private fun SettingsScreen(h: Hub, wide: Boolean, revision: Int) {
             Quiet("登录沿用当前区服和默认角色。锁屏、设备休眠或结束助手会中止自动操作。")
         }
         Paper {
-            Section("关于庭院小助手")
-            SettingLink("检查更新", "每天自动检查一次 · GitHub Releases") { a.updates.check() }
+            Section("更新")
+            SettingLink("检查应用更新", "当前 v" + remember { h.version() } +
+                if (a.uiPreview) " · 界面预览不联网" else " · 每天自动检查") { a.updates.check() }
+            if (a.templates || a.uiPreview) {
+                HorizontalDivider()
+                ResourceSettings(a.hot, a.uiPreview, revision)
+            }
         }
     })
 }
 
 @Composable
-internal fun SettingLink(title: String, hint: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+private fun ResourceSettings(hot: HotUpdates, preview: Boolean, revision: Int) {
+    val summary = remember(revision) { hot.summary() }
+    val enabled = hot.enabled()
+    if (!enabled && !preview) {
+        Section("识图素材与日常规则")
+        Quiet(summary)
+        return
+    }
+    val automatic = hot.automatic()
+    val busy = hot.changing()
+    SettingSwitch("自动更新资源", automatic, enabled = enabled && !busy) { hot.automatic(it) }
+    Quiet(when {
+        automatic -> "每天检查识图素材和日常规则，任务和游戏预览结束后启用。"
+        hot.pausedByRollback() -> "已因回退暂停自动更新，仍可手动检查识图素材和日常规则。"
+        else -> "仅在手动检查时更新识图素材和日常规则。"
+    })
+    SettingLink("检查资源更新", summary, enabled = enabled && !busy, loading = busy, announce = true) { hot.check() }
+    if (hot.canUndo()) {
+        val current = hot.revision()
+        val target = hot.rollbackLabel()
+        var confirm by remember(current, target) { mutableStateOf(false) }
+        SettingLink(target, "保留方案和任务记录") { confirm = true }
+        if (confirm) AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("$target？") },
+            text = { Text("仅切换识图素材和日常规则，并暂停自动更新。之后只会安装更高编号的修正版。方案和任务记录保留。") },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; hot.undo(current) }) {
+                    Text(if (hot.toBuiltin()) "恢复内置版" else "确认回退")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun SettingLink(title: String, hint: String, enabled: Boolean = true, loading: Boolean = false,
+                         announce: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)
+        .heightIn(min = 56.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Quiet(hint)
+            Quiet(hint, if (announce) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
         }
-        Text("›", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
+        if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        else if (enabled) Text("›", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
     }
 }

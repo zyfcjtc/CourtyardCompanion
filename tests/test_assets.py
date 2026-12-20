@@ -23,6 +23,16 @@ class DistributionTest(unittest.TestCase):
                 assets.collect()
                 custom.assert_called_once_with(Path(expected))
 
+    def test_contributor_files(self):
+        # Keep the public instructions, templates and their links usable in source exports.
+        expected = {"CONTRIBUTING.md", "SECURITY.md", "docs/contributing-assets.md",
+                    ".github/ISSUE_TEMPLATE/bug.md", ".github/ISSUE_TEMPLATE/feature.md",
+                    ".github/ISSUE_TEMPLATE/config.yml", ".github/pull_request_template.md",
+                    ".github/workflows/pr.yml"}
+        self.assertFalse(expected.difference(export_source.FILES))
+        for name in expected:
+            self.assertTrue(export_source.read_source(ROOT / name))
+
     def test_gradle_sources(self):
         required = {"gradlew", "gradlew.bat", "settings.gradle", "build.gradle", "gradle.properties",
                     "gradle/wrapper/gradle-wrapper.properties", "docs/compose-plan.md", "src/Courtyard.kt",
@@ -43,7 +53,7 @@ class DistributionTest(unittest.TestCase):
             self.assertIn(name, export_source.FILES)
             self.assertTrue(export_source.read_source(ROOT / name))
 
-    @unittest.skipUnless(assets.LOCK.exists() or assets.ASSETS.exists(), "source without recognition pack")
+    @unittest.skipUnless(assets.LOCK.exists() or (assets.ASSETS / "templates.txt").exists(), "source without recognition pack")
     def test_package(self):
         pack = assets.bundled_assets()
         with patch.dict(os.environ, CC_ASSETS=str(assets.ASSETS), DUAL_ASSETS=""):
