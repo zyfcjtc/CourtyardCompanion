@@ -52,11 +52,16 @@ public class Main extends androidx.activity.ComponentActivity implements Service
  AutoEntry auto;PlanManager plans;
  boolean templates,uiPreview;
 
- final Shizuku.OnBinderReceivedListener ready=()->connect(true);
+ // The preparation page explains the permission before the user asks for it.
+ final Shizuku.OnBinderReceivedListener ready=()->connect(hub==null||hub.tab!=Hub.GUIDE);
  final Shizuku.OnRequestPermissionResultListener perm=(r,g)->connect(false);
  void connect(boolean ask){
   if(uiPreview)return;
-  if(!Shizuku.pingBinder()){note("等待 Shizuku 服务");return;}
+  if(!Shizuku.pingBinder()){
+   note("等待 Shizuku 服务");
+   if(ask&&hub!=null&&hub.tab==Hub.GUIDE)plans.toast("请先启动 Shizuku，再回来连接");
+   return;
+  }
   if(Shizuku.checkSelfPermission()!=0){
    note("请允许 Shizuku 授权");if(ask)Shizuku.requestPermission(42);return;
   }
@@ -458,10 +463,13 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   setContentView(hub.base);
   Keep.attach(this);
   hot.restore();
-  hub.show(Hub.HOME);
+  hub.openInitial(getIntent()==null?null:getIntent().getAction());
   if(uiPreview){
    // A separate, unprivileged design build. No service listener or game launch.
-   bridge=new Binder();dashboard.refresh(false);
+   String page=getIntent().getStringExtra("page");
+   boolean offline="guide-offline".equals(page);
+   if(!offline){bridge=new Binder();dashboard.refresh(false);}
+   if(offline||"guide".equals(page))hub.openGuide();
    note("界面预览 · 模拟账号，未连接游戏");
    return;
   }
@@ -624,7 +632,8 @@ public class Main extends androidx.activity.ComponentActivity implements Service
  }
  void navigateBack(){
   if(panelRun.running()){panelRun.restore();return;}
-  if(hub.tab==Hub.EDITOR)hub.cancelEditor();
+  if(hub.tab==Hub.GUIDE)hub.finishGuide();
+  else if(hub.tab==Hub.EDITOR)hub.cancelEditor();
   else if(hub.tab==Hub.RESULTS)hub.backFromResults();
   else if(hub.tab!=Hub.HOME)hub.show(Hub.HOME);else moveTaskToBack(true);
  }

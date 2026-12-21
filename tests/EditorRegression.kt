@@ -182,7 +182,60 @@ private fun home() {
     }
 }
 
+private fun preparationGuide() {
+    val a = Main()
+    val h = Hub(a, null)
+    for (action in listOf(RealmReminders.CHECK, Keep.CONSOLE, "external")) {
+        h.openInitial(action)
+        check(h.tab == Hub.HOME && h.prefs.values.isEmpty())
+    }
+    a.uiPreview = true
+    h.openInitial(Intent.ACTION_MAIN)
+    check(h.tab == Hub.HOME)
+    a.uiPreview = false
+    h.plans.values["existing"] = true
+    h.openInitial(Intent.ACTION_MAIN)
+    check(h.tab == Hub.HOME)
+    h.plans.values.clear()
+    h.prefs.values[Hub.KEY] = true
+    h.openInitial(null)
+    check(h.tab == Hub.HOME)
+    h.prefs.values.clear()
+    h.openInitial(Intent.ACTION_MAIN)
+    check(h.tab == Hub.GUIDE && h.guideReturn == Hub.HOME && h.prefs.values.isEmpty())
+    h.finishGuide()
+    check(h.tab == Hub.HOME && h.prefs.values.size == 1)
+    h.openInitial(Intent.ACTION_MAIN)
+    check(h.tab == Hub.HOME)
+    h.show(Hub.OPTIONS)
+    h.openGuide()
+    check(h.tab == Hub.GUIDE && h.guideReturn == Hub.OPTIONS)
+    h.finishGuide()
+    check(h.tab == Hub.OPTIONS)
+    h.show(Hub.TASK)
+    h.finishGuide()
+    check(h.tab == Hub.TASK && a.auto.calls == 0 && h.plans.values.isEmpty())
+
+    check(h.guideGame() == "本体和分身")
+    a.dashboard.current = a.dashboard.current.withClones(false)
+    check(h.guideGame() == "仅本体" && a.dashboard.current.clones.isNotEmpty())
+    a.dashboard.current = Instances("0,1")
+    check(h.guideGame() == "仅本体")
+    a.dashboard.current = Instances("0,0")
+    check(h.guideGame() == "未找到本体")
+    a.dashboard.current = null
+    check(h.guideGame() == "正在检测")
+    a.dashboard.failed = true
+    check(h.guideGame() == "检测失败")
+    a.bridge.alive = false
+    check(!h.guideConnected() && h.guideGame() == "连接后检测")
+    a.bridge = null
+    check(!h.guideConnected())
+    println("Preparation: first launch, existing plans, notifications, dismiss, settings and live detection passed")
+}
+
 fun main() {
+    preparationGuide()
     home()
     dailyCallbacks()
     realmEditor()

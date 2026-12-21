@@ -34,7 +34,7 @@ final class PlanManager {
   return RunPlan.dailyScope(l,r,a.dashboard.alias(l),a.dashboard.alias(r),mask);
  }
  String modeHint(Battle p){
-  if(p.autoTeam())return Battle.SIDES[p.leader]+"按昵称邀请"+Battle.SIDES[1-p.leader]+"。";
+  if(p.autoTeam())return "两个账号需互为游戏好友。"+Battle.SIDES[p.leader]+"按昵称邀请"+Battle.SIDES[1-p.leader]+"。";
   if(p.kind==Battle.BOTH)return "确认副本后各自开战，共用限时。两边都完成后才开始下一轮。";
   if(p.kind==Battle.SOLO)return "确认副本后自动开战，无法确认时停止。";
   return "手动邀请队友并确认开战。";

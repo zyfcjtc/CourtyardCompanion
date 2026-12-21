@@ -146,7 +146,7 @@ private fun Shell(h: Hub, revision: Int) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val rail = maxWidth >= 600.dp && maxHeight >= 328.dp
             val isEditor = tab == Hub.EDITOR
-            val showNavigation = !isEditor && tab != Hub.RESULTS
+            val showNavigation = !isEditor && tab != Hub.RESULTS && tab != Hub.GUIDE
             val navTab = if (tab == Hub.RESULTS) Hub.LOG else tab
             val gutter = if (maxWidth < 600.dp) 16.dp else 24.dp
             val short = maxHeight < 490.dp
@@ -168,7 +168,9 @@ private fun Shell(h: Hub, revision: Int) {
                     BoxWithConstraints(Modifier.weight(1f).widthIn(max = 1160.dp).fillMaxWidth().padding(horizontal = gutter)) {
                         val wide = maxWidth >= 760.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                         key(tab, h.editor, h.example) {
-                            if (isEditor) {
+                            if (tab == Hub.GUIDE) {
+                                PreparationScreen(h, wide, short, revision)
+                            } else if (isEditor) {
                                 h.editor?.let { PlanEditor(h, it, wide) }
                             } else {
                                 Column(Modifier.fillMaxSize()) {
@@ -277,6 +279,91 @@ internal fun Split(wide: Boolean, left: @Composable ColumnScope.() -> Unit, righ
 }
 
 @Composable
+private fun PreparationScreen(h: Hub, wide: Boolean, short: Boolean, revision: Int) {
+    val a = h.a
+    val first = h.guideReturn == Hub.HOME
+    val connected = remember(revision) { h.guideConnected() }
+    val list = remember(revision) { a.dashboard.current }
+    val detected = connected && list?.installed == true
+    val detecting = connected && list == null && !a.dashboard.failed
+    val idle = !a.active && !h.ui.blocked()
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (short) 52.dp else 68.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (first) Image(painterResource(R.drawable.courtyard_bunny), null,
+                Modifier.size(if (short) 32.dp else 40.dp).clip(CircleShape))
+            else Back { h.finishGuide() }
+            Text("开始前准备", Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall, fontSize = if (short) 20.sp else 24.sp)
+            if (first) {
+                if (detected) Button(onClick = { h.finishGuide() },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) { Text("进入首页") }
+                else TextButton(onClick = { h.finishGuide() }) { Text("跳过") }
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val revisit = "以后可在「设置 → 开始前准备」重新查看。"
+            Split(wide, left = {
+                Paper {
+                    Section("设备检测")
+                    DetectionRow("Shizuku", if (!connected) "未连接" else if (a.uiPreview) "模拟连接" else "已连接", connected)
+                    Quiet("助手通过 Shizuku 检测游戏、创建虚拟屏并操作游戏画面。")
+                    HorizontalDivider()
+                    DetectionRow("阴阳师", h.guideGame(), detected)
+                    Quiet(when {
+                        !connected -> "先启动 Shizuku，再连接并授权。"
+                        detecting -> "正在查找本体和系统分身…"
+                        a.dashboard.failed -> "请检查 Shizuku 是否正在运行，然后重新检测。"
+                        !detected -> "请在安装助手的系统用户下安装阴阳师。"
+                        list.clones.isEmpty() -> "可以单人运行。需要双开时，先在系统设置里创建游戏分身，再回来检测。"
+                        !list.useClones -> "已检测到分身。需要双开时，在设置中开启「使用分身」。"
+                        else -> "单开时可在设置中关闭「使用分身」。"
+                    })
+                    if (!detecting && idle) {
+                        val rescan = {
+                            if (h.tab == Hub.GUIDE && !a.active && !h.ui.blocked()) {
+                                if (a.uiPreview) h.ui.toast("界面预览不连接 Shizuku")
+                                else a.dashboard.refresh(false)
+                            }
+                        }
+                        if (detected) TextButton(onClick = rescan) { Text("重新检测") }
+                        else Button(onClick = rescan, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(if (connected) "重新检测" else "连接 Shizuku")
+                        }
+                    }
+                }
+                if (first && wide) Quiet(revisit)
+            }, right = {
+                Paper {
+                    Section("在游戏里确认")
+                    Text("先登录并完成验证，确认能进入庭院。双开时请分别登录。")
+                    Quiet("助手沿用当前区服和默认角色。")
+                    HorizontalDivider()
+                    Text("打开「庭院事务」，在「日常」里勾选要一键完成的项目。")
+                }
+                Paper {
+                    Section("识别不稳时")
+                    Quiet("换用默认庭院皮肤和简约战斗主题。\n关闭自动进入闲庭模式和个性结算。")
+                }
+            })
+            if (first && !wide) Quiet(revisit)
+        }
+    }
+}
+
+@Composable
+private fun DetectionRow(title: String, state: String, ready: Boolean) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(state, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            color = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+            style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
 private fun SettingsScreen(h: Hub, wide: Boolean, revision: Int) {
     val a = h.a
     val list = remember(revision) { a.dashboard.current }
@@ -289,6 +376,8 @@ private fun SettingsScreen(h: Hub, wide: Boolean, revision: Int) {
     Split(wide, left = {
         Paper {
             Section("游戏与账号")
+            SettingLink("开始前准备", "检查设备连接、登录和游戏设置") { h.openGuide() }
+            HorizontalDivider()
             if (list != null && list.clones.isNotEmpty()) {
                 SettingSwitch("使用分身", list.useClones, canSwitch) {
                     if (h.tab != Hub.OPTIONS || !a.dashboard.switchClones(list, it)) {

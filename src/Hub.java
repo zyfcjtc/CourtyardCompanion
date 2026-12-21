@@ -14,10 +14,10 @@ import java.util.*;
 
 /** Single activity state and action boundary. Game frames never enter Compose. */
 final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
- static final int HOME=0,TASK=1,LOG=2,OPTIONS=3,PREVIEW=4,RESULTS=5,EDITOR=6;
+ static final int HOME=0,TASK=1,LOG=2,OPTIONS=3,PREVIEW=4,RESULTS=5,EDITOR=6,GUIDE=7;
  static final int BG=0xff111b29,SURFACE=0xff1c293a,EDGE=0xff3a4757,MINT=0xffffab96,
    WHITE=0xfff3e9d7,MUTED=0xffc3b9ac,GOLD=0xffe9c483,INK=0xff351e1b,ROSE=0xffffbbb3;
- static final String ENTRY="entrance",DAILY="daily",KEY="v9-selection";
+ static final String ENTRY="entrance",DAILY="daily",KEY="v9-selection",GUIDE_DONE="preparation-seen";
  final String[] titles={"首页","任务","日志","设置"};
  final Main a;
  final PlanManager ui;
@@ -39,7 +39,7 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
   surface.changed();
   base.postDelayed(progress,1000);
  }
- int tab=HOME,returnTo=HOME;
+ int tab=HOME,returnTo=HOME,guideReturn=HOME;
  boolean example;
  int selectionRevision;
  String latest="正在连接 Shizuku",selected=ENTRY;
@@ -151,6 +151,31 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
   RealmReminders.cancel(a,id);
   if(id.equals(selected)){surface.resetOptions();prefs.edit().putString(KEY,ENTRY).apply();}
   invalidatePlans();refresh();
+ }
+ // Keep notifications, previews and configured installations on their usual route.
+ void openInitial(String action){
+  if(a.uiPreview||action!=null&&!Intent.ACTION_MAIN.equals(action)||
+     prefs.contains(GUIDE_DONE)||prefs.contains(KEY)||!plans.getAll().isEmpty()){
+   show(HOME);return;
+  }
+  openGuide();
+ }
+ void openGuide(){
+  guideReturn=tab==OPTIONS?OPTIONS:HOME;
+  show(GUIDE);
+ }
+ void finishGuide(){
+  if(tab!=GUIDE)return;
+  if(!a.uiPreview&&guideReturn==HOME)prefs.edit().putBoolean(GUIDE_DONE,true).apply();
+  show(guideReturn);
+ }
+ boolean guideConnected(){return a.bridge!=null&&a.bridge.isBinderAlive();}
+ String guideGame(){
+  if(!guideConnected())return "连接后检测";
+  Instances list=a.dashboard.current;
+  if(list==null)return a.dashboard.failed?"检测失败":"正在检测";
+  if(!list.installed)return "未找到本体";
+  return list.useClones?"本体和分身":"仅本体";
  }
  void preview(){show(PREVIEW);}
  void results(){

@@ -775,6 +775,7 @@ final class Probe {
  /* Production game probe */
 }
 class Intent {
+ static final String ACTION_MAIN="android.intent.action.MAIN";
  static final int FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY=0x100000;
  String token,id;int flags;
  static final int FLAG_ACTIVITY_CLEAR_TOP=1,FLAG_ACTIVITY_SINGLE_TOP=2;

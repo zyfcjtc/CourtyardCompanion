@@ -52,7 +52,9 @@ def editor_test(out):
     kotlin.write_text(fixture, encoding="utf-8")
     hub_source = out / "Hub.java"
     methods = ("static final class Label ",
-               "enum Controls ", "String state(", "String dailyName(", "String taskName(")
+               "enum Controls ", "String state(", "String dailyName(", "String taskName(",
+               "void openInitial(", "void openGuide(", "void finishGuide(",
+               "boolean guideConnected(", "String guideGame(")
     constants = [line for line in hub.splitlines()
                  if line.startswith((" static final int HOME=", " static final String ENTRY="))]
     members = "\n".join(constants + [method(hub, signature) for signature in methods])
@@ -63,7 +65,16 @@ class Hub {
  final PlanManager ui;
  final PlanManager.EditorSession editor;
  final Hub surface=this;
- int tab=EDITOR;
+ static final class GuidePrefs {
+  final java.util.Map<String,Boolean> values=new java.util.HashMap<>();
+  boolean contains(String key){return values.containsKey(key);}
+  java.util.Map<String,Boolean> getAll(){return values;}
+  GuidePrefs edit(){return this;}
+  GuidePrefs putBoolean(String key,boolean value){values.put(key,value);return this;}
+  void apply(){}
+ }
+ final GuidePrefs prefs=new GuidePrefs(),plans=new GuidePrefs();
+ int tab=EDITOR,guideReturn=HOME;
  Label current;
  String selected=ENTRY;
  Hub(Main a,PlanManager.EditorSession editor){this.a=a;this.ui=a.plans;this.editor=editor;}

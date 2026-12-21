@@ -309,8 +309,9 @@ private fun RealmEditor(h: Hub, form: Form, edits: RealmEdits, mask: Int, wide: 
                 }
             }
             if (options.remind) {
-                Quiet(if (paired) "点任一到期通知，登录双号，只执行通知所示账号已开启的结界任务。完成后关闭两边游戏。"
-                    else "点任一到期通知，登录本体并执行已开启的结界任务。完成后关闭游戏。")
+                Quiet("首次运行方案并读到倒计时后才会设置提醒。" +
+                    if (paired) "点通知登录双号，只检查对应账号，完成后关闭两边游戏。"
+                    else "点通知检查本体的结界任务，完成后关闭游戏。")
                 if (sides.indices.any { options.remind(it) && sides[it].cardOn })
                     Quiet("续挂只补空位，保留生效中或已手选的结界卡。")
             }
@@ -604,9 +605,9 @@ private fun Teams(h: Hub, form: Form) {
                 if (team.numbered) {
                     Input(Battle.SIDES[i] + "分组与队伍（例 2,2）", team.position,
                         { form.update { team.position = it } }, limit = 32)
-                    Quiet(RunPlan.positionHint() + "，按游戏内顺序")
+                    Quiet(RunPlan.positionHint() + "，按游戏里已保存的队伍顺序填写。")
                     if (team.legacy) Quiet("旧方案请重新填写编号。")
-                    SettingSwitch("套用预设御魂", team.swap, warning = "可能转移其他式神的御魂或契灵。") {
+                    SettingSwitch("套用预设御魂", team.swap, warning = "请先保存该队的御魂预设。换装可能转移其他式神的御魂或契灵。") {
                         form.update { team.swap = it }
                     }
                 }

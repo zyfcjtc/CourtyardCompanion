@@ -64,7 +64,7 @@
 需要 **Android 12L（API 32）及以上**、**arm64-v8a** 和包名为 `com.netease.onmyoji` 的《阴阳师》。仅安装游戏本体即可单人使用，双开需要设备已有可用的系统分身。使用 16 KB 内存页的设备请先查看[原生库兼容性说明](./docs/guide.md#验证范围)。
 
 1. 按 [Shizuku 官方教程](https://shizuku.rikka.app/zh-hans/guide/setup/) 安装并启动 Shizuku。
-2. 从 [Releases](https://github.com/zyfcjtc/CourtyardCompanion/releases/latest) 下载 `CourtyardCompanion-full.apk`，安装到游戏本体所在的系统用户下。打开助手，允许使用 Shizuku。完整版已内置识图素材和中文识别模型。
+2. 从 [Releases](https://github.com/zyfcjtc/CourtyardCompanion/releases/latest) 下载 `CourtyardCompanion-full.apk`，安装到游戏本体所在的系统用户下。首次打开会显示「开始前准备」，点「连接 Shizuku」并授权，也可跳过，稍后在「设置 → 开始前准备」重新查看。完整版已内置识图素材和中文识别模型。
 3. 确认首页显示「仅本体」或「本体和分身」。第一次可先点「后台登录」或「双号后台登录」，再打开「游戏预览」核对角色。
 
 ### 更新已有的正式版
