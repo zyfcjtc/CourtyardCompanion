@@ -55,7 +55,8 @@ final class AutoEntry {
  String prefix(int i){
   int user=a.slots[i].user;return user+"/"+a.dashboard.alias(user);
  }
- void start(int participants,Runnable done){
+ void start(int participants,Runnable done){start(participants,done,false);}
+ void start(int participants,Runnable done,boolean renewal){
   if(participants<1||participants>3||!a.visible||a.isDestroyed()||a.isFinishing()||!a.canAutomate()||a.opening||busy()||a.login.busy()||a.bot!=null&&a.bot.running||a.active&&a.testing){
    a.note("请先结束当前操作");return;
   }
@@ -67,12 +68,12 @@ final class AutoEntry {
   try{
    for(int i=0;i<2;i++)if((participants&(1<<i))!=0){
     if(a.slots[i].user<0){a.note("请先配置实例");return;}
-    sides[i]=new Side(i);if(a.slots[i].id<0)need|=1<<i;
+    sides[i]=new Side(i,renewal);if(a.slots[i].id<0)need|=1<<i;
    }
   }catch(Exception bad){a.note("游戏实例已变化，请重新检测");return;}
   if(need!=0){
    int before=a.queue;
-   a.openSet(need,false);
+   a.openSet(need,false,renewal);
    if(before==a.queue||!a.active)return;
    openedQueue=a.queue;
   }
@@ -194,11 +195,11 @@ final class AutoEntry {
   volatile int attempts;
   int nameFrames;
   volatile boolean picked;
-  final boolean newLaunch;
+  final boolean newLaunch,renewal;
   volatile int requireAfter=-1;
   boolean movieTap,entered,confirmed,reportedLoading;
-  Side(int i){
-   index=i;key=prefix(i);newLaunch=a.slots[i].id<0;
+  Side(int i,boolean renewal){
+   this.renewal=renewal;index=i;key=prefix(i);newLaunch=a.slots[i].id<0;
    if(a.slots[i].id>=0&&!current())throw new IllegalArgumentException();
   }
   synchronized boolean current(){
@@ -215,7 +216,8 @@ final class AutoEntry {
     return target!=null&&target.isValid()&&target.getDisplayId()==display;
    }catch(SecurityException unavailable){return false;}
   }
-  long retryAt,lastChecked;
+  long retryAt,lastChecked,lastDuel;
+  boolean duelClosed;
   boolean seen(String what,long now){
    if(!what.equals(page)){page=what;stable=0;since=now;lastMatch=-1;retryAt=0;}
    return ++stable>=2;
@@ -340,7 +342,7 @@ final class AutoEntry {
    try{
     if(!valid.getAsBoolean()||!"absent".equals(a.checked(valid,7,index,screen,user)))return;
     int before=source.received;
-    if(!Bridge.LAUNCHED.equals(a.checked(valid,2,index,1,user)))return;
+    if(!Bridge.LAUNCHED.equals(a.checked(valid,2,index,Bridge.launchMode(renewal),user)))return;
     requireAfter=before; // The old picker texture is not a fresh observation.
     picked=false;
     if(token==epoch)log("side="+index+" 重新打开系统实例选择器");
@@ -349,6 +351,17 @@ final class AutoEntry {
   boolean checkYard(int token,long now,ByteBuffer buffer)throws Exception{
    Vision vision=a.frames.vision();
    vision.load(buffer);
+   // Only after entering the game. The notice's action label is evidence, never a target.
+   if(entered&&!duelClosed&&yardAt==0&&!recovery.waiting()){
+    Point close=vision.duelCross();
+    if(close!=null&&"前往斗技".equals(vision.duelCaption(a.names.reader()))){
+     recovery.clear();nameFrames=0;
+     if(seen("duel/"+close.x+"/"+close.y,now)&&now>lastDuel&&now-lastDuel<=1500)
+      duelClosed=tap(token,now,"关闭斗技公告",close.x,close.y);
+     lastDuel=now;
+     return true;
+    }
+   }
    if(!recovery.waiting()&&!page.equals("waiting")&&!page.equals("yard"))recovery.clear();
    boolean yard=vision.recoveryYard();
    if(!fresh(index,token,now)){recovery.clear();return true;}

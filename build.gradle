@@ -8,6 +8,7 @@ plugins {
 // even if the user switched between bundled and locally calibrated templates.
 def stage = layout.buildDirectory.dir('generated/courtyard').get().asFile
 def stagedAssets = new File(stage, 'assets')
+def stagedRealm = new File(stage, 'fixed')
 def stagedRuntime = new File(stage, 'runtime')
 
 def verifyInputs = tasks.register('verifyInputs', Exec) {
@@ -29,8 +30,19 @@ def stageAssets = tasks.register('stageAssets', Exec) {
         }
     }
 }
-def stageRuntime = tasks.register('stageRuntime', Exec) {
+// Only the verified snapshot goes into the APK. This data never enters the hot-update channel.
+def stageRealm = tasks.register('stageRealm', Exec) {
     dependsOn stageAssets
+    outputs.dir(stagedRealm)
+    outputs.upToDateWhen { false }
+    doFirst {
+        delete(stagedRealm)
+        stagedRealm.mkdirs()
+    }
+    commandLine 'python3', '-B', 'scripts/verify_apk.py', 'stage-realm', stagedRealm
+}
+def stageRuntime = tasks.register('stageRuntime', Exec) {
+    dependsOn stageRealm
     outputs.dir(stagedRuntime)
     outputs.upToDateWhen { false }
     doFirst {
@@ -80,8 +92,8 @@ android {
         minSdk 32
         targetSdk 35
         ndk { abiFilters 'arm64-v8a' }
-        versionCode 6
-        versionName '0.3.2'
+        versionCode 7
+        versionName '0.4.0'
         manifestPlaceholders = [appLabel: '庭院小助手', serviceEnabled: 'true']
     }
     signingConfigs {
@@ -116,7 +128,7 @@ android {
             manifest.srcFile 'AndroidManifest.xml'
             java.srcDirs = ['src']
             res.srcDirs = ['res']
-            assets.srcDirs = [stagedAssets, new File(stagedRuntime, 'assets')]
+            assets.srcDirs = [stagedAssets, stagedRealm, new File(stagedRuntime, 'assets')]
             jniLibs.srcDirs = [new File(stagedRuntime, 'lib')]
         }
     }

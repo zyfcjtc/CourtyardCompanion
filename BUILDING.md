@@ -51,12 +51,13 @@ bash build.sh
 
 未指定 JDK 或 SDK 时，脚本兼容本机旧布局中的 `tools/amazon-corretto-17.jdk/Contents/Home`、`tools/android-35/android.jar` 和 `tools/android-15/`。源码压缩包不附带这些工具。画面回放 `tests/replay.py` 另需本机测试截图和桌面 OpenCV 和 Maven Central 的 `com.microsoft.onnxruntime:onnxruntime:1.22.0` 桌面 JAR。用环境变量 `ORT_DESKTOP` 指定该文件的路径，回放脚本会校验哈希。回放不属于默认测试。
 
-本机备齐截图、识图依赖和 `out/v013` 素材后，完整回归按以下顺序执行。三项通过后再构建并验证设备。
+本机备齐截图、识图依赖和 `out/v013` 素材后，完整回归按以下顺序执行。全部通过后再构建并验证设备。
 
 ```sh
 bash tests/run.sh
 python3 tests/replay.py
 python3 tests/replay.py --scrolls out/v013
+python3 tests/replay_realm.py
 ```
 
 ### 计时、同队及关屏验证
@@ -76,6 +77,16 @@ python3 tests/replay.py --scrolls out/v013
 在项目根目录用 `adb logcat -T 1 -s CourtyardCompanion > out/login.log` 单独记录一次首页「后台登录」。保持亮屏解锁，等两个庭院都确认后按 Ctrl+C 停止记录，再运行 `python3 tests/check_background.py out/login.log`。日志只需保存在本机。采集已发布的 0.1.0 日志时，请将标签换成 `DualLab`。检查脚本兼容两种标签。
 
 脚本检查助手从前台转入后台，随后两侧各执行一次「进入游戏」并确认庭院。若出现选角页，允许在这两步之间核对一次游戏默认勾选的角色。两侧可以独立跳过选角。该脚本只检查无重试的完整路径。若发生自动重试或实例原本就在庭院，请单独核对日志和画面。
+
+## 结界识别校验
+
+完整源码单独校验 `scripts/realm.sha256` 中的 105 张结界模板和清单、来源、许可。执行 `python3 scripts/verify_realm.py` 可检查源文件，加 `--apk CourtyardCompanion-debug.apk` 可同时校验 APK。固定目录只包含审核过的裁片，不放整屏截图。基础版源码不附带这些图像。结界专用模板不经个人校准目录或在线素材包替换。
+
+`bash tests/run.sh` 包括方案、提醒和结界流程回归。旧方案保留 RPL1–RPL5 原编码，RPL5 的全局提醒仅对原来开启挂卡或寄养的账号生效。需要新字段时使用 RPL6。0.3.2 只识别 RPL1–RPL4。保留数据降级时，任一 RPL5 或 RPL6 方案都会使旧版暂停整个列表的新增、保存和单条删除。
+
+提醒按账号设置，核对整份方案及角色昵称的摘要。若方案指定或优先寄养到另一账号，挂卡和寄养提醒都必须含对方昵称摘要，缺少该摘要的旧提醒失效。登录前的检查未通过时，应验证新通知可重试、旧点击凭据失效，且有效期仍从原定到期时间起算 6 小时。两条通知接连点击时，第二条应保留，第一项检查应继续。
+
+完整源码的 `python3 tests/replay_realm.py` 使用上文的桌面依赖，以固定裁片、合成画面和预设文字输出测试识别逻辑，无需私人截图。
 
 ## 使用自备识图素材
 

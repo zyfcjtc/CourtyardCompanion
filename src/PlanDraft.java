@@ -54,6 +54,7 @@ final class PlanDraft {
  private final String id;
  final Target[] targets=new Target[Battle.DUNGEONS.length];
  private final Map<String,Team> teams=new HashMap<>();
+ private final Map<String,RealmOptions> realms=new HashMap<>();
  String name,rounds,minutes;
  boolean fight,visitedDaily,visitedBattle;
  int section,dailyMask,dailyAccounts;
@@ -115,11 +116,40 @@ final class PlanDraft {
   teams.putIfAbsent(key,team);
   return team;
  }
+ // Daily and dungeon scopes both end with the same four account fields.
+ // Carry settings across dungeon changes but never across a change in participants.
+ private static String accountKey(String scope){
+  String[] parts=scope.split("/",-1);
+  if(parts.length!=6&&parts.length!=9)return "";
+  int i=parts.length-4;
+  return parts[i]+"/"+parts[i+1]+"/"+parts[i+2]+"/"+parts[i+3];
+ }
+ RealmOptions realm(String scope){
+  int mask=participants();
+  if(quick||mask==0||mask==3&&!paired)return RealmOptions.OFF;
+  String key=accountKey(scope);
+  if(key.isEmpty())return RealmOptions.OFF;
+  RealmOptions draft=realms.get(key);
+  if(draft!=null)return draft;
+  return original!=null&&mask==original.dailyMask()&&key.equals(accountKey(original.scope))?
+    original.realm:RealmOptions.OFF;
+ }
+ void setRealm(String scope,RealmOptions options){
+  String key=accountKey(scope);
+  int mask=participants();
+  if(quick||mask==0||mask==3&&!paired||key.isEmpty())throw new IllegalArgumentException("请先核对日常账号");
+  realms.put(key,options.checked(mask));
+ }
  static int count(String text){
   if(text!=null&&text.matches("[0-9]{1,3}")&&Integer.parseInt(text)>0)return Integer.parseInt(text);
   throw new IllegalArgumentException("请输入 1–999 轮");
  }
  RunPlan build(String scope){
+  RunPlan plan=buildBase(scope);
+  RealmOptions options=realm(scope);
+  return options.enabled()?plan.withRealm(options):plan;
+ }
+ private RunPlan buildBase(String scope){
   if(!fight)return RunPlan.dailyOnly(id,name,dailyMask,scope);
   Battle b=selection(false);
   boolean[] swap=new boolean[2];

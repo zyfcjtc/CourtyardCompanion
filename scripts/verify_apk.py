@@ -5,10 +5,33 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
-from export_source import FILES, ICON, ROOT
+from export_source import FILES, ICON, ROOT, realm_snapshot
+import verify_realm
+
+
+def check_inputs_realm():
+    # A base source export has neither asset manifest. A damaged full checkout
+    # must fail even if both the realm manifest and its directory disappeared.
+    markers = ("scripts/assets.sha256", "assets/templates.txt", "scripts/realm.sha256", "realm-assets")
+    if any((ROOT / name).exists() or (ROOT / name).is_symlink() for name in markers):
+        return realm_snapshot(ROOT)
+    return {}
+
+
+def stage_realm(assets):
+    files = check_inputs_realm()
+    if not files:
+        return
+    dest = assets / "realm"
+    if assets.is_symlink() or not assets.is_dir() or dest.exists() or dest.is_symlink():
+        raise SystemExit("结界素材输出目录异常")
+    dest.mkdir()
+    for label, data in files.items():
+        (dest / Path(label).name).write_bytes(data)
 
 
 def check_inputs():
+    check_inputs_realm()
     # Walk the filesystem, not Git. This covers ignored files and exported sources.
     allowed = set(FILES) | {ICON}
     for name in ("src", "res"):
@@ -22,8 +45,8 @@ def check_inputs():
 
 
 def previous_code(version):
-    # Source archives and shallow clones may omit tags. v0.2.0 shipped build 3.
-    baseline = 3
+    # Source archives and shallow clones may omit tags. v0.3.2 shipped build 6.
+    baseline = 6
     if not (ROOT / ".git").exists():
         return baseline
 
@@ -57,12 +80,18 @@ def check_apk(mode, tools, apk):
     tree = dump("xmltree", apk, "--file", "AndroidManifest.xml")
     if preview:
         elements = re.split(r"(?m)^\s*E: ", tree)
-        for kind, name in (("provider", "rikka.shizuku.ShizukuProvider"), ("service", "dev.y700.duallab.Keep")):
+        for kind, name in (("provider", "rikka.shizuku.ShizukuProvider"),
+                           ("service", "dev.y700.duallab.Keep"),
+                           ("receiver", "dev.y700.duallab.RealmReminders")):
             found = [e for e in elements if e.startswith(kind + " ") and f'android:name(0x01010003)="{name}"' in e]
             if len(found) != 1 or "android:enabled(0x0101000e)=false" not in found[0]:
                 raise SystemExit(f"预览包必须禁用 {name}")
     elif "application-debuggable" in badging or "androidx.compose.ui.tooling.PreviewActivity" in tree:
         raise SystemExit(f"{mode} APK 可调试或包含 PreviewActivity")
+    try:
+        verify_realm.verify_apk(apk, check_inputs_realm())
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     with ZipFile(apk) as archive:
         if "META-INF/version-control-info.textproto" in archive.namelist():
             raise SystemExit("APK 不应携带工作区版本控制信息")
@@ -72,7 +101,9 @@ def check_apk(mode, tools, apk):
 if __name__ == "__main__":
     if sys.argv[1:] == ["inputs"]:
         check_inputs()
+    elif len(sys.argv) == 3 and sys.argv[1] == "stage-realm":
+        stage_realm(Path(sys.argv[2]))
     elif len(sys.argv) == 4 and sys.argv[1] in ("debug", "preview", "release"):
         check_apk(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]))
     else:
-        raise SystemExit("verify_apk.py inputs | debug/preview/release BUILD_TOOLS APK")
+        raise SystemExit("verify_apk.py inputs | stage-realm ASSETS | debug/preview/release BUILD_TOOLS APK")

@@ -92,13 +92,31 @@ final class PlanManager {
    if(!quick&&!unchanged(p)){a.note("方案已变化，请重新选择");return false;}
    p=RunPlan.decode(p.encode());
   }
+  return begin(p,rounds,minutes,hana,closeGames,dark,quick,dailyMask,null);
+ }
+ // A consumed notification authorizes the enabled realm jobs on one account. Resolve its
+ // snapshot before the process probe, then again immediately before login.
+ RunPlan renewable(RealmDue request){
+  if(request==null||!request.posted||!a.visible||!a.hasWindowFocus()||
+     a.isFinishing()||a.isDestroyed()||blocked()||a.active||open()!=0||!a.canAutomate()||
+     !a.templates||a.bridge==null||!a.bridge.isBinderAlive())return null;
+  RunPlan p=find(request.planId);
+  return request.authorizes(p)&&invalid(p)==null?p:null;
+ }
+ boolean renew(RealmDue request){
+  RunPlan p=renewable(request);
+  if(p==null){a.note("方案或运行条件已变化，未启动结界任务");return false;}
+  return begin(p,0,0,false,true,false,false,p.dailyMask(),request);
+ }
+ private boolean begin(RunPlan p,int rounds,int minutes,boolean hana,boolean closeGames,boolean dark,
+                       boolean quick,int dailyMask,RealmDue renewal){
   // Worker callbacks from a stopped plan retain their own object and cannot
   // mutate the new plan, even if their generation numbers happen to match.
   Tasks task=new Tasks(a);
   a.bot=task;
-  Approval approval=new Approval(p,rounds,task.generation,hana,closeGames,minutes,quick,dailyMask);
+  Approval approval=new Approval(p,rounds,task.generation,hana,closeGames,minutes,quick,dailyMask,renewal);
   PlannedStart continuation=new PlannedStart(task,approval,dark);
-  a.auto.start(approval.participants(),continuation);
+  a.auto.start(approval.participants(),continuation,renewal!=null);
   return a.auto.busy()&&a.auto.then==continuation;
  }
  private final class PlannedStart implements Runnable {
@@ -127,6 +145,8 @@ final class PlanManager {
  // AutoEntry owns the sole continuation. Stopping a task invalidates its generation.
  final class Approval {
   final int foreground=a.panelRun.foreground();
+  final RealmDue renewal;
+  private final Object service=a.bridge;
   final RunPlan plan; // null selects the built-in daily shortcut
   private final int user0=a.slots[0].user,user1=a.slots[1].user;
   final int rounds,minutes,dailyMask;
@@ -134,21 +154,23 @@ final class PlanManager {
   final RunSteps steps;
   private final int generation;
   private boolean used;
-  private Approval(RunPlan plan,int rounds,int generation,boolean hana,boolean closeGames,int minutes,boolean once,int dailyMask){
-   this.plan=plan;this.rounds=rounds;this.generation=generation;
+  private Approval(RunPlan plan,int rounds,int generation,boolean hana,boolean closeGames,int minutes,boolean once,int dailyMask,RealmDue renewal){
+   this.renewal=renewal;this.plan=plan;this.rounds=rounds;this.generation=generation;
    this.dailyMask=dailyMask;
    boolean daily=dailyMask!=0;
    this.hana=daily&&hana;this.closeGames=daily&&closeGames;this.minutes=minutes;this.once=once;
-   steps=new RunSteps(plan==null?(dailyMask==1?"本体日常":"双号日常"):plan.name,plan==null?null:plan.battle,
-      plan==null?0:rounds,minutes,true,daily,this.hana,this.closeGames,true);
+   String title=renewal!=null?renewal.title():plan!=null?plan.name:dailyMask==1?"本体日常":"双号日常";
+   steps=new RunSteps(title,plan==null||renewal!=null?null:plan.battle,
+      plan==null?0:rounds,minutes,true,daily,this.hana,this.closeGames,true,plan!=null&&plan.realm.enabled(),renewal!=null);
   }
-  int participants(){return plan==null||plan.dailyOnly()?dailyMask:plan.battle.mask;}
+  int participants(){return renewal!=null||plan==null||plan.dailyOnly()?dailyMask:plan.battle.mask;}
   synchronized boolean consume(Tasks t){
    if(used)return false;
    used=true;
    int required=participants();
    if(a.bot!=t||generation!=t.generation||a.isFinishing()||a.isDestroyed()||blocked()||!a.canAutomate()||
      !a.active||a.bridge==null||!a.templates||
+     renewal!=null&&(a.bridge!=service||!a.bridge.isBinderAlive()||!renewal.authorizes(plan))||
      !hasOwner()||dailyMask==3&&!hasPair()||a.slots[0].user!=user0||a.slots[1].user!=user1||
      (open()&required)!=required||plan!=null&&!unchanged(plan,once)){
     a.note("运行条件已变化，未启动任务。请重新选择");return false;
@@ -183,7 +205,10 @@ final class PlanManager {
    if(issue!=null)throw new IllegalArgumentException(issue);
    if(quick)return;
    switch(db.save(saved)){
-    case OK:expected=saved;a.hub.planSaved(saved.id);return;
+    case OK:
+     if(expected!=null&&expected.id.equals(saved.id)&&!expected.encode().equals(saved.encode()))
+      RealmReminders.cancel(a,saved.id);
+     expected=saved;a.hub.planSaved(saved.id);return;
     case DUPLICATE:throw new IllegalArgumentException("已有同名方案，请换个名称");
     case FULL:throw new IllegalArgumentException("最多可保存 "+PlanStore.LIMIT+" 个方案");
     case DAMAGED:throw new IllegalArgumentException("原方案存在损坏，已保留原记录");

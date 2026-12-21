@@ -1,7 +1,9 @@
 package dev.y700.duallab;
 
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
+import java.util.List;
 import android.content.SharedPreferences;
 import java.util.function.Consumer;
 import static dev.y700.duallab.RunSteps.Stage.*;
@@ -402,6 +404,332 @@ final class DirectStartRegression {
   check(a.launches==1,"T9 normal build launches after login");
   interrupted(t->t.uiPreview=true,"T9 preview at handoff");
  }
+ private static Main cold(RunPlan p){
+  Main a=new Main();a.active=false;a.slots[0].id=a.slots[1].id=-1;a.prefs.value=p.encode();return a;
+ }
+ private static void renewal(){
+  RealmOptions.Rule rule=new RealmOptions.Rule(RealmOptions.TAIKO,4,true);
+  RealmOptions.Side side=new RealmOptions.Side(rule,rule,RealmOptions.PEER);
+  RunPlan pair=saved().withRealm(new RealmOptions(side,side,true));
+  RealmDue request=RealmDue.create(pair,1,"clone","owner",true,5000,1000,100,1).delivered();
+  retryAlert(pair,request);interruptedAlert(pair,request);
+  repeatedTap(pair,request);overlappingTaps(pair,request);expiryDuringProbe(pair,request);
+  reminderClicks(pair,request);renewalStart(pair,request);
+  Main a=cold(pair);
+  check(!a.plans.renew(null)&&!a.plans.renew(RealmDue.create(pair,0,"owner","clone",false,5000,1000,100,1))&&
+    !a.plans.renew(RealmDue.create(pair,0,"owner","clone",true,5000,1000,100,1))&&a.auto.calls==0,"only posted reminders");
+  for(int i=0;i<2;i++){
+   RealmDue card=RealmDue.create(pair,i,i==0?"owner":"clone",i==0?"clone":"owner",false,5000,1000,100,1).delivered();
+   reminderClicks(pair,card);renewalStart(pair,card);
+   Main onlyCard=cold(pair);
+   check(onlyCard.plans.renew(card)&&onlyCard.auto.mask==3,"pair card renewal checks both identities");
+   RunSteps steps=onlyCard.plans.waiting();
+   check(steps.name.equals(Battle.SIDES[i]+"结界检查")&&Arrays.equals(steps.stages,
+      new RunSteps.Stage[]{LOGIN,NAMES,REALM,HOME,CLOSE})&&!steps.hasBattle,"the card notification authorizes a realm check only");
+   onlyCard.active=true;onlyCard.slots[0].id=104;onlyCard.slots[1].id=105;
+   onlyCard.auto.finish();
+   check(onlyCard.launches==1&&onlyCard.approved.renewal==card&&!onlyCard.approved.hana&&
+     onlyCard.approved.closeGames&&onlyCard.approved.rounds==0,"typed approval survives cold login");
+  }
+  dueAlerts(pair);
+  check(a.plans.renew(request)&&a.auto.mask==3,"peer renewal logs into both accounts");
+  check(!a.plans.renew(request)&&a.auto.calls==1,"no concurrent renewal");
+  RunSteps outline=a.plans.waiting();
+  check(outline.name.equals("分身结界检查")&&Arrays.equals(outline.stages,new RunSteps.Stage[]{LOGIN,NAMES,REALM,HOME,CLOSE})&&
+    !outline.hasBattle&&outline.minutes==0&&outline.rounds==0,"renewal never runs the source battle or daily");
+  a.active=true;a.slots[0].id=104;a.slots[1].id=105;Runnable replay=a.auto.finish();
+  check(a.launches==1&&a.approved.renewal==request&&a.approved.renewal.side==1&&a.approved.dailyMask==3&&
+    a.approved.rounds==0&&a.approved.minutes==0&&!a.approved.hana&&a.approved.closeGames&&!a.approved.once&&
+    a.panelRun.requests==0,"renew only the requesting side and close the new games");
+  a.bot.running=false;replay.run();
+  check(a.launches==1,"renewal continuation cannot replay");
+  RunPlan owner=dailyPlan(1).withRealm(new RealmOptions(
+    new RealmOptions.Side(null,rule,RealmOptions.FRIENDS),RealmOptions.Side.OFF,true));
+  Main solo=cold(owner);
+  check(solo.plans.renew(RealmDue.create(owner,0,"owner",true,5000,1000,100,1).delivered())&&
+    solo.auto.mask==1,"single-account renewal logs into the owner only");
+  for(Consumer<Main> change:Arrays.<Consumer<Main>>asList(m->m.active=true,m->m.slots[0].id=89,m->m.visible=false,
+    m->m.focused=false,m->m.unlocked=false,m->m.bridge=null,m->m.bridge.alive=false,m->m.uiPreview=true,
+    m->m.dashboard.cloneAlias="new",m->m.dashboard.current=null,m->m.prefs.value="",
+    m->m.prefs.value=pair.withOptions(2,10,false).encode(),m->m.prefs.value=pair.withRealm(RealmOptions.OFF).encode())){
+   Main invalid=cold(pair);change.accept(invalid);
+   check(!invalid.plans.renew(request)&&invalid.auto.calls==0,"renewal requires the saved snapshot and unlocked idle foreground");
+  }
+  for(Consumer<Main> change:Arrays.<Consumer<Main>>asList(m->m.bridge=new Main.Bridge(),m->m.bridge.alive=false,
+    m->m.prefs.value="",m->m.unlocked=false,m->m.dashboard.cloneAlias="new")){
+   Main pending=cold(pair);check(pending.plans.renew(request),"queue renewal for interruption test");
+   pending.active=true;pending.slots[0].id=53;pending.slots[1].id=54;
+   change.accept(pending);pending.auto.finish();
+   check(pending.launches==0,"revalidate approval before acting on renewal");
+  }
+  Main normal=cold(pair);
+  check(start(normal,pair)&&!normal.auto.renewal&&normal.plans.waiting().index(REALM)>=0,"regular saved runs keep the realm stage");
+  normal.active=true;normal.slots[0].id=54;normal.slots[1].id=55;normal.auto.finish();
+  check(normal.approved.renewal==null&&normal.approved.rounds==3,"renewal authority never leaks into normal runs");
+  Main edit=cold(pair);
+  PlanManager.EditorSession session=edit.plans.new EditorSession(pair,false,false);
+  session.store(pair);check(edit.cancelled==null,"unchanged plan keeps alarms");
+  session.store(pair.withRealm(RealmOptions.OFF));check(pair.id.equals(edit.cancelled),"editing cancels old alarms");
+ }
+ private static void failureNotices(){
+  Main a=new Main();
+  NotificationManager n=a.notifications;
+  a.alarm.records.put("sentinel","existing renewal");
+  a.uiPreview=true;
+  check(!RealmReminders.failure(a,0,"挂卡","未确认",true),"preview cannot post alerts");
+  a.uiPreview=false;a.disposed=true;
+  check(!RealmReminders.failure(a,0,"挂卡","未确认",true),"disposed session cannot post alerts");
+  a.disposed=false;a.notifyEnabled=false;
+  check(!RealmReminders.failureEnabled(a)&&!RealmReminders.failure(a,1,"寄养","未确认",true),
+    "app notifications disabled");
+  a.notifyEnabled=true;n.blocked="realm_failure";
+  check(!RealmReminders.failureEnabled(a)&&!RealmReminders.failure(a,1,"寄养","未确认",true)&&n.posts==0,
+    "failure channel disabled");
+  n.blocked=null;n.missing=true;
+  check(!RealmReminders.failure(a,1,"寄养","未确认",true)&&n.posts==0,"channel creation can fail silently");
+  n.restoreBlocked=true;
+  check(!RealmReminders.failure(a,1,"寄养","未确认",true)&&n.posts==0,"new channel restores previous disabled state");
+  n.blocked="realm_due";
+  check(!RealmReminders.enabled(a)&&RealmReminders.failureEnabled(a)&&
+    RealmReminders.failure(a,1,"寄养","页面超时",true),"alerts independent of renewal reminders");
+  Notification alert=n.posted;
+  check(n.posts==1&&n.id!=41&&n.id!=7&&"realm_failure".equals(alert.channel)&&
+    alert.title.contains("分身")&&alert.title.contains("寄养")&&alert.text.contains("继续")&&
+    alert.text.contains("页面超时"),"failure and next step visible");
+  check(alert.hidden&&alert.intent.immutable&&alert.intent.click.target==Main.class&&
+    alert.intent.click.getAction().equals(Keep.CONSOLE)&&RealmReminders.consume(a,alert.intent.click)==null,
+    "private status notification can only open the console");
+  String tag=n.tag;
+  check(RealmReminders.failure(a,0,"挂卡","无法回庭院",false)&&
+    !tag.equals(n.tag)&&n.posted.title.contains("本体")&&n.posted.text.contains("停止"),
+    "stopped and recovered notices use separate account slots");
+  check(RealmReminders.failure(a,-1,"结界管理","无法识别角色",false)&&
+    !n.posted.title.contains("分身")&&!n.posted.title.contains("本体"),"unknown account stays anonymous");
+  n.deny=true;
+  check(!RealmReminders.failure(a,0,"育成","提示",true)&&n.posts==3,"notification dispatch failure is isolated");
+  check(a.alarm.records.get("sentinel").equals("existing renewal")&&a.alarm.writes==0&&a.auto.calls==0&&a.launches==0,
+    "posting and reading failure notices never modify renewals or start a game");
+ }
+ private static void fixedColumnAlarms(RunPlan pair){
+  RealmOptions.Side fixed=new RealmOptions.Side(null,pair.realm.side(0).foster,RealmOptions.PEER,
+    RealmOptions.N,4,false,false,RealmOptions.N,false,false);
+  RunPlan p=pair.withRealm(new RealmOptions(fixed,fixed,true));
+  Main a=cold(p);a.left=600000;
+  String id="0B2"+new String(new char[90]).replace('\0','R'),key=RealmDue.key(p.id,1,true);
+  check(RealmReminders.schedule(a,p,1,"clone","owner",true,600000,id)&&
+    RealmDue.decode(a.alarm.records.get(key)).matchesPortrait(id),"verified fixed slot saves a digest");
+  check(RealmReminders.schedule(a,p,1,"clone","owner",true,600000,null)&&
+    RealmDue.decode(a.alarm.records.get(key)).matchesPortrait(id),"same active timer retains the proof");
+  check(RealmReminders.schedule(a,p,1,"clone","replacement",true,600000,null)&&
+    !RealmDue.decode(a.alarm.records.get(key)).hasPortrait(),"do not transfer fixed slot proof to another partner");
+  check(RealmReminders.schedule(a,pair,1,"clone","owner",true,600000,id)&&
+    !RealmDue.decode(a.alarm.records.get(key)).hasPortrait(),"automatic choice is never pinned");
+ }
+ private static void dueAlerts(RunPlan pair){
+  fixedColumnAlarms(pair);
+  for(boolean foster:new boolean[]{false,true})for(int side=0;side<2;side++){
+   Main a=cold(pair);
+   RealmDue d=RealmDue.create(pair,side,"role","peer",foster,5000,1000,100,1);
+   a.alarm.save(d);
+   Intent alarm=new Intent().setAction("dev.y700.duallab.REALM_DUE").setIdentifier(d.key());
+   RealmReminders receiver=new RealmReminders();
+   receiver.onReceive(a,alarm);
+   check(a.notifications.posts==0,"alarm without a token");
+   alarm.token=d.nonce;
+   receiver.onReceive(a,alarm);receiver.onReceive(a,alarm);
+   Notification n=a.notifications.posted;
+   check(a.notifications.posts==1&&a.auto.calls==0&&a.launches==0,"alarm posts once and cannot start a game");
+   check(n.hidden&&n.title.equals(Battle.SIDES[side]+(foster?"寄养":"结界卡")+"预计已到期")&&
+     n.text.equals("点此执行该账号已开启的结界任务")&&
+     n.action!=null&&n.action.title.equals("检查"+Battle.SIDES[side]+"结界"),"both alerts describe the full account check");
+   check(n.intent.click.getAction().equals("dev.y700.duallab.REALM_CHECK"),"new scope has a separate click action");
+   check(n.action.auth&&n.intent==n.action.intent&&n.intent.immutable&&n.intent.once&&
+     n.intent.click.target==Main.class&&n.intent.click.id.equals(d.key()),"locked one-shot notification");
+   RealmDue consumed=RealmReminders.consume(a,n.intent.click);
+   check(consumed!=null&&consumed.side==side&&consumed.foster==foster&&
+     RealmReminders.consume(a,n.intent.click)==null,"typed tap is consumed once");
+  }
+ }
+ private static Intent tap(RealmDue d){
+  return new Intent().setAction(RealmReminders.CHECK).setIdentifier(d.key()).putExtra("nonce",d.nonce);
+ }
+ private static void repeatedTap(RunPlan pair,RealmDue d){
+  Main a=cold(pair);a.alarm.save(d);
+  a.onNewIntent(tap(d));a.onNewIntent(tap(d));
+  check(a.probes==0&&a.auto.calls==0,"no game probe before resume");
+  a.onResume();if(!a.ui.actions.isEmpty())a.ui.next();
+  check(a.auto.calls==1&&a.ui.actions.isEmpty()&&a.alarm.records.isEmpty(),
+    "duplicate delivery before resume must still launch exactly once");
+  Main stopped=cold(pair);stopped.alarm.save(d);
+  for(int i=0;i<4*PlanStore.LIMIT+1;i++)stopped.onNewIntent(tap(d));
+  check(stopped.pendingClicks()==4*PlanStore.LIMIT,"exported activity bounds the resume queue");
+  stopped.cancelClick();stopped.onResume();
+  check(stopped.pendingClicks()==0&&stopped.probes==0,"lifecycle cancellation drops queued clicks");
+ }
+ private static void overlappingTaps(RunPlan pair,RealmDue first){
+  RealmDue second=RealmDue.create(pair,0,"owner","clone",false,5000,1000,100,1).delivered();
+  for(int phase=0;phase<3;phase++){
+   Main a=cold(pair);a.alarm.save(first);a.alarm.save(second);
+   a.onNewIntent(tap(first));
+   if(phase!=1)a.onResume();
+   a.onNewIntent(tap(second));
+   // A callback may run before the next resume, after it, or both taps may arrive together.
+   if(phase==0)a.ui.next();
+   a.onResume();
+   if(phase!=0)a.ui.next();
+   check(a.auto.calls==1&&!a.alarm.records.containsKey(first.key())&&a.alarm.records.size()==1,
+     "first reminder starts alone, phase "+phase);
+   Intent retry=a.notifications.posted.intent.click;
+   check(second.key().equals(retry.id)&&!second.nonce.equals(retry.token)&&
+     RealmReminders.consume(a,tap(second))==null,"second reminder has a fresh action, phase "+phase);
+   a.auto.finish();
+   a.onNewIntent(retry);a.onResume();a.ui.next();
+   check(a.auto.calls==2&&a.alarm.records.isEmpty(),"second reminder works after first login, phase "+phase);
+  }
+ }
+ private static void expiryDuringProbe(RunPlan pair,RealmDue d){
+  Main a=cold(pair);a.alarm.save(d);a.left=1-RealmDue.WINDOW;
+  a.onNewIntent(tap(d));a.onResume();
+  check(a.notifications.posted.timeout==1,"retry keeps the original expiry");
+  a.left--;a.ui.next();
+  check(a.auto.calls==0&&RealmReminders.consume(a,a.notifications.posted.intent.click)==null,
+    "expiry during a game probe prevents launch and retry");
+ }
+ private static void interruptedAlert(RunPlan pair,RealmDue d){
+  for(int phase=0;phase<3;phase++){
+   Main a=cold(pair);a.alarm.save(d);a.onNewIntent(tap(d));
+   if(phase==0)a.cancelClick();
+   if(phase==1)a.unlocked=false;
+   if(phase==2)a.visible=false;
+   a.onResume();
+   check(a.auto.calls==0&&a.probes==0&&a.notifications.posted!=null,
+     "interrupted system tap needs a fresh notification, phase "+phase);
+   a.visible=a.unlocked=true;
+   check(RealmReminders.consume(a,tap(d))==null,"interrupted tap cannot be reused");
+   a.onNewIntent(a.notifications.posted.intent.click);a.onResume();a.ui.next();
+   check(a.auto.calls==1&&a.alarm.records.isEmpty(),"explicit retry after interruption");
+  }
+  Main failed=cold(pair);failed.alarm.save(d);failed.notifications.deny=true;
+  failed.onNewIntent(tap(d));failed.onResume();
+  RealmDue fallback=failed.alarm.armed;
+  check(fallback!=null&&!fallback.posted&&!fallback.nonce.equals(d.nonce)&&failed.probes==0,
+    "a failed re-post arms one notification-only retry");
+  failed.notifications.deny=false;
+  new RealmReminders().onReceive(failed,new Intent().setAction("dev.y700.duallab.REALM_DUE")
+     .setIdentifier(fallback.key()).putExtra("nonce",fallback.nonce));
+  check(failed.notifications.posts==1&&failed.auto.calls==0,"re-post recovery cannot start login");
+ }
+ private static void retryAlert(RunPlan pair,RealmDue d){
+  Main a=cold(pair);a.alarm.save(d);
+  Intent click=tap(d);
+  a.busyMask=2;
+  a.onNewIntent(click);a.onResume();a.ui.next();
+  check(a.auto.calls==0&&a.notifications.posted!=null&&!a.alarm.records.isEmpty(),
+    "a game already open must leave a retryable notification");
+  check(a.lastNote.contains("提醒已保留"),"tell users that a rejected reminder is still available");
+  Intent again=a.notifications.posted.intent.click;
+  check(!again.token.equals(d.nonce)&&RealmReminders.consume(a,click)==null,
+    "failed startup invalidates the original tap");
+  a.busyMask=0;
+  a.onNewIntent(again);a.onResume();a.ui.next();
+  check(a.auto.calls==1&&a.alarm.records.isEmpty()&&RealmReminders.consume(a,again)==null,
+    "retry launches exactly once and retires the alert");
+ }
+ private static void reminderClicks(RunPlan pair,RealmDue request){
+  Main a=cold(pair);
+  Intent click=new Intent();click.id=request.key();a.alarm.save(request);
+  check(RealmReminders.consume(a,click)==null&&a.alarm.writes==0,"forged explicit intent cannot consume a reminder");
+  click.token=request.nonce;
+  click.setAction("dev.y700.duallab.REALM_RENEW");
+  check(RealmReminders.consume(a,click)==null&&a.alarm.writes==0,"legacy single-task clicks cannot start additional tasks");
+  click.setAction("dev.y700.duallab.REALM_CHECK");
+  click.flags=Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY;
+  check(RealmReminders.consume(a,click)==null,"no replay from recents");
+  click.flags=0;click.id=RealmDue.key(pair.id,request.side,!request.foster);
+  check(RealmReminders.consume(a,click)==null,"a token is bound to its action");
+  click.id=RealmDue.key(pair.id,1-request.side,request.foster);
+  check(RealmReminders.consume(a,click)==null,"a token is bound to its slot");
+  click.id=request.key();a.notifyEnabled=false;
+  check(RealmReminders.consume(a,click)==null&&a.alarm.writes==0,"notification channel disabled");
+  a.notifyEnabled=true;a.alarm.fail=true;
+  check(RealmReminders.consume(a,click)==null,"cannot authorize when replacing the one-shot token failed");
+  a.alarm.fail=false;
+  RealmDue used=RealmReminders.consume(a,click);
+  check(used!=null&&!used.nonce.equals(request.nonce)&&used.encode().equals(a.alarm.records.get(used.key()))&&
+    RealmReminders.consume(a,click)==null,"consume and persistently invalidate a click before dispatch");
+  a.prefs.value="";a.alarm.save(request);
+  check(RealmReminders.consume(a,click)==null,"deleted plan cannot be renewed");
+ }
+ private static void renewalStart(RunPlan pair,RealmDue request){
+  Main ready=cold(pair);ready.bridge=null;
+  ready.click(request);
+  check(ready.auto.calls==0&&ready.probes==0,"cold notification waits for Shizuku");
+  Object firstPending=ready.pendingProbe();
+  ready.onNewIntent(new Intent().setAction("dev.y700.duallab.REALM_CHECK")
+    .setIdentifier(RealmDue.key(pair.id,request.side,!request.foster)));
+  ready.onResume();
+  check(firstPending!=null&&firstPending==ready.pendingProbe()&&ready.pendingClicks()==0,
+     "second notification cannot replace a pending login");
+  ready.bridge=new Main.Bridge();ready.ui.next();
+  check(ready.probes==3&&ready.auto.calls==0,"check both processes before login");
+  ready.ui.next();
+  check(ready.auto.mask==3&&ready.auto.calls==1&&ready.auto.renewal,"notification login requires a fresh process check for each launch");
+  Main timeout=cold(pair);timeout.dashboard.current=null;timeout.click(request);
+  SystemClock.now+=16000;timeout.dashboard.current=new Instances("0,1,900");timeout.ui.next();
+  check(timeout.auto.calls==0&&timeout.probes==0,"no delayed renewal after startup timeout");
+  check(timeout.lastNote.contains("提醒已保留"),"cold start timeout tells users they can retry");
+  for(int mask:new int[]{1,2}){
+   Main busy=cold(pair);busy.busyMask=mask;busy.click(request);busy.ui.next();
+   check(busy.auto.calls==0,"do not close an already running game");
+  }
+  for(Consumer<Main> change:Arrays.<Consumer<Main>>asList(m->m.queue++,m->m.dashboard.revision++,
+     m->m.bridge=new Main.Bridge(),m->m.focused=false,m->m.unlocked=false,m->m.visible=false,
+     m->m.prefs.value="",m->m.active=true,m->m.hub.tab=Main.Hub.EDITOR,Main::cancelClick)){
+   Main pending=cold(pair);pending.click(request);change.accept(pending);pending.ui.next();
+   check(pending.auto.calls==0,"stale or cancelled foreground probe");
+  }
+ }
+ private static void gameProbe()throws Exception{
+  Probe p=new Probe();
+  check("absent".equals(p.absent(0,0))&&"absent".equals(p.absent(1,900)),"verified users with no game process");
+  check("unknown".equals(p.absent(1,0))&&"unknown".equals(p.absent(0,900))&&
+    "unknown".equals(p.absent(1,901))&&"unknown".equals(p.absent(2,900))&&p.probes==2,
+    "cannot query arbitrary users or the wrong side");
+  for(String s:new String[]{"","2 (TOP)","16 (CACHED_ACTIVITY)","20","20 (NONEXISTENT) extra"}){
+   p.state=s;check("unknown".equals(p.absent(0,0)),"fail closed for running or ambiguous state");
+  }
+ }
+ private static void delayedGameLaunch()throws Exception{
+  int renewal=Probe.launchMode(true),normal=Probe.launchMode(false);
+  check(renewal!=normal&&normal==1,"legacy game launches preserve their mode");
+  for(String state:new String[]{"2 (TOP)","16 (CACHED_ACTIVITY)","","20"}){
+   Probe service=new Probe();
+   check(service.absent(0,0).equals("absent")&&service.absent(1,900).equals("absent"),"preflight");
+   service.launch(0,renewal,0);
+   check(service.starts==1&&service.probes==3&&service.launched[0]==0,"owner rechecked and launched");
+   service.duringDisplayLookup=()->service.state=state;
+   try{service.launch(1,renewal,900);throw new AssertionError("took over an existing clone");}
+   catch(IOException denied){
+    check(service.starts==1&&service.probes==4&&service.lastUser==900&&service.launched[1]==-1,
+      "refuse a running or ambiguous clone immediately before start-activity");
+   }
+   service.launch(1,normal,900);
+   check(service.probes==4&&service.starts==2&&service.launched[1]==900,"normal login still accepts existing games");
+  }
+  Probe existing=new Probe();existing.state="2 (TOP)";
+  try{existing.launch(0,renewal,0);throw new AssertionError("took over an existing owner");}
+  catch(IOException denied){check(existing.starts==0&&existing.launched[0]==-1,"no owner takeover");}
+  Probe clean=new Probe();
+  clean.launch(1,renewal,900);
+  check(clean.probes==1&&clean.starts==1&&clean.launched[1]==900,"a clean clone is still accepted");
+  // A previous launch request only opened the system picker. A separate manual
+  // launch races with its retry and must not inherit the earlier close permission.
+  clean.state="2 (TOP)";
+  try{clean.launch(1,renewal,900);throw new AssertionError("picker retry took over a manual launch");}
+  catch(IOException denied){check(clean.starts==1&&clean.launched[1]==-1,"discard stale launch record on a refused retry");}
+  try{clean.launch(0,0,0);throw new AssertionError("invalid launch mode");}
+  catch(IOException denied){check(clean.starts==1&&clean.launched[0]==-1,"unknown launch mode fails closed");}
+ }
  private static void endRequests(){
   Main a=new Main();Keep s=new Keep(a);
   check(Keep.requestsEnd(a,s.action)&&!Keep.requestsEnd(a,"END")&&!Keep.requestsEnd(new Main(),s.action),
@@ -417,7 +745,8 @@ final class DirectStartRegression {
   a.retiring=false;a.requestEnd();AlertDialog.last.confirm();check(!a.active,"confirmed end");
   a=ownerOnly();a.testing=true;a.requestEnd();check(!a.active,"test pad ends immediately");
  }
- public static void main(String[] args){
+ public static void main(String[] args)throws Exception{
+  renewal();failureNotices();gameProbe();delayedGameLaunch();
   editorDefaults();quickEditor();editorStore();editorIdentity();editorConflict();previewGate();endRequests();
   editorRetry(saved(),false);editorRetry(null,false);editorRetry(saved(),true);
   inventory();invalidation();savedRun();daily();savedDaily();quick();cloneToggle();singleAccount();badOptions();background();
@@ -425,6 +754,136 @@ final class DirectStartRegression {
  }
 }
 
+class SystemClock { static long now; static long elapsedRealtime(){return now;} }
+final class Probe {
+ String state="20 (NONEXISTENT)";
+ int probes,starts,lastUser;
+ final int[] launched={-1,-1};
+ Runnable duringDisplayLookup;
+ String component(int user){return "game/.Main";}
+ int targetScreen(int side){
+  if(duringDisplayLookup!=null)duringDisplayLookup.run();
+  return 101+side;
+ }
+ void run(String... args){
+  if(!args[2].equals("start-activity"))throw new AssertionError("unexpected command");
+  starts++;
+ }
+ int current(){return 0;}
+ int[] profiles(int owner){return new int[]{owner,900};}
+ String gameState(int user){lastUser=user;probes++;return state;}
+ /* Production game probe */
+}
+class Intent {
+ static final int FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY=0x100000;
+ String token,id;int flags;
+ static final int FLAG_ACTIVITY_CLEAR_TOP=1,FLAG_ACTIVITY_SINGLE_TOP=2;
+ Class<?> target;
+ String action="dev.y700.duallab.REALM_CHECK";
+ Intent(){}
+ Intent(Context c,Class<?> target){this.target=target;}
+ Intent setAction(String value){action=value;return this;}
+ Intent setIdentifier(String value){id=value;return this;}
+ Intent putExtra(String key,String value){if(key.equals("nonce"))token=value;return this;}
+ Intent addFlags(int more){flags|=more;return this;}
+ String getAction(){return action;}
+ String getIdentifier(){return id;}
+ String getStringExtra(String key){return "nonce".equals(key)?token:null;}
+ int getFlags(){return flags;}
+}
+class PendingIntent {
+ static final int FLAG_IMMUTABLE=1,FLAG_NO_CREATE=2,FLAG_CANCEL_CURRENT=4,FLAG_ONE_SHOT=8;
+ Intent click;boolean immutable,once;
+ static PendingIntent getBroadcast(Context c,int code,Intent i,int flags){return getActivity(c,code,i,flags);}
+ static PendingIntent getActivity(Context c,int code,Intent i,int flags){
+  PendingIntent p=new PendingIntent();p.click=i;p.immutable=(flags&FLAG_IMMUTABLE)!=0;
+  p.once=(flags&FLAG_ONE_SHOT)!=0;return p;
+ }
+}
+class Notification {
+ static final int VISIBILITY_PRIVATE=0;
+ static final String CATEGORY_ERROR="err",CATEGORY_REMINDER="reminder";
+ Action action;
+ static class Action {
+  String title;PendingIntent intent;boolean auth;
+  static class Builder {
+   final Action action=new Action();
+   Builder(Object icon,String title,PendingIntent p){action.title=title;action.intent=p;}
+   Builder setAuthenticationRequired(boolean value){action.auth=value;return this;}
+   Action build(){return action;}
+  }
+ }
+ String channel,title,text;boolean hidden,autoCancel,onlyAlertOnce;long timeout;
+ PendingIntent intent;
+ static class BigTextStyle {BigTextStyle bigText(String text){return this;}}
+ static class Builder {
+  final Notification n=new Notification();
+  Builder(Context c,String channel){n.channel=channel;}
+  Builder setSmallIcon(int icon){return this;}
+  Builder setContentTitle(String title){n.title=title;return this;}
+  Builder setContentText(String text){n.text=text;return this;}
+  Builder setStyle(BigTextStyle style){return this;}
+  Builder setVisibility(int v){n.hidden=v==VISIBILITY_PRIVATE;return this;}
+  Builder setCategory(String category){return this;}
+  Builder setAutoCancel(boolean cancel){n.autoCancel=cancel;return this;}
+  Builder setOnlyAlertOnce(boolean once){n.onlyAlertOnce=once;return this;}
+  Builder setTimeoutAfter(long timeout){n.timeout=timeout;return this;}
+  Builder addAction(Action action){n.action=action;return this;}
+  Builder setContentIntent(PendingIntent intent){n.intent=intent;return this;}
+  Notification build(){return n;}
+ }
+}
+class NotificationChannel {
+ final int importance;
+ NotificationChannel(String id,String name,int value){importance=value;}
+ int getImportance(){return importance;}
+}
+class NotificationManager {
+ static final int IMPORTANCE_DEFAULT=3,IMPORTANCE_NONE=0;
+ final Context c;
+ int posts,id;String tag,blocked;boolean deny;
+ Notification posted;boolean missing,restoreBlocked;
+ NotificationManager(Context owner){c=owner;}
+ void cancel(String key,int id){}
+ boolean areNotificationsEnabled(){return c.notifyEnabled;}
+ NotificationChannel getNotificationChannel(String channel){
+  if(missing)return null;
+  return new NotificationChannel(channel,channel,channel.equals(blocked)?IMPORTANCE_NONE:IMPORTANCE_DEFAULT);
+ }
+ void createNotificationChannel(NotificationChannel channel){
+  if(missing&&restoreBlocked){missing=false;blocked="realm_failure";}
+ }
+ void notify(String tag,int id,Notification n){
+  if(deny)throw new SecurityException();
+  posts++;this.tag=tag;this.id=id;posted=n;
+ }
+}
+class AlarmPrefs {
+ final java.util.Map<String,String> records=new java.util.HashMap<>();
+ String pending,next;int writes;boolean fail;RealmDue armed;
+ void save(RealmDue d){records.put(d.key(),d.encode());}
+ String getString(String key,String fallback){return records.getOrDefault(key,fallback);}
+ AlarmPrefs edit(){return this;}
+ AlarmPrefs putString(String key,String data){pending=key;next=data;return this;}
+ boolean commit(){writes++;if(fail)return false;records.put(pending,next);return true;}
+}
+class Context {
+ final AlarmPrefs alarm=new AlarmPrefs();long left;
+ boolean notifyEnabled=true;
+ final NotificationManager notifications=new NotificationManager(this);
+ NotificationManager getSystemService(Class<NotificationManager> type){return notifications;}
+}
+final class RealmReminders {
+ static void cancel(Main a,String id){a.cancelled=id;}
+ private static void clear(Context c,String key){c.alarm.records.remove(key);}
+ private static int boot(Context c){return 1;}
+ private static void arm(Context c,RealmDue due,long left){if(left<=0)throw new AssertionError("unexpected early alarm");c.alarm.armed=due;}
+ private static final int ID=41;
+ private static AlarmPrefs db(Context c){return c.alarm;}
+ private static long remaining(Context c,RealmDue d){return c.left;}
+ /* Production realm alerts */
+ /* Production reminder click */
+}
 final class PlanManager {
  final Main a;
  final PlanStore db;
@@ -436,18 +895,49 @@ final class PlanManager {
  /* Production start */
 }
 /* In-memory preferences */
-final class Main {
+final class Main extends Context {
  final Prefs prefs=new Prefs();
  SharedPreferences getSharedPreferences(String name,int mode){return prefs.getSharedPreferences(name,mode);}
  static final class Hub {
-  int saves;
+  static final int EDITOR=6,HOME=0;
+  int saves,tab;
+  void show(int page){tab=page;}
+  void started(){}
   String last;
   void planSaved(String id){saves++;last=id;}
  }
  final Hub hub=new Hub();
- static final class Bridge {boolean alive=true;boolean isBinderAlive(){return alive;}}
+ interface IBinder {}
+ static final class Bridge implements IBinder {
+  /* Production probe opcode */
+  boolean alive=true;
+  boolean isBinderAlive(){return alive;}
+ }
+ final java.util.concurrent.Executor work=Runnable::run;
+ static final class Ui {
+  java.util.ArrayDeque<Runnable> actions=new java.util.ArrayDeque<>();
+  void postDelayed(Runnable r,long delay){post(r);}
+  void removeCallbacks(Runnable r){actions.remove(r);}
+  void post(Runnable r){actions.add(r);}
+  void next(){actions.remove().run();}
+ }
+ final Ui ui=new Ui();
+ int probes,busyMask;
+ String checked(java.util.function.BooleanSupplier valid,int op,int i,int user){
+  if(op!=15||user!=slots[i].user||!valid.getAsBoolean())throw new AssertionError("incorrect game probe");
+  probes|=1<<i;
+  return (busyMask&(1<<i))==0?"absent":"unknown";
+ }
+ final Updates updates=new Updates();
+ static final class Updates {void resumed(){}}
+ int pendingClicks(){return reminderIntents.size();}
+ Object pendingProbe(){return reminder;}
+ void click(RealmDue d){alarm.save(d);reminder=new RenewalStart(d);reminder.run();}
+ void cancelClick(){cancelReminder();}
+ /* Production renewal start */
  static final class Slot {int user,id;Slot(int u,int d){user=u;id=d;}}
  static final class Dashboard {
+  int revision;
   boolean failed;
   Instances current=new Instances("0,1,900");
   String ownerAlias="a",cloneAlias="b";
@@ -469,20 +959,23 @@ final class Main {
  final Keys keys=new Keys();
  Tasks bot;
  int launches;
+ String cancelled;
  PlanManager.Approval approved;
  boolean isFinishing(){return closing;}
  boolean isDestroyed(){return disposed;}
  boolean hasWindowFocus(){return focused;}
  /* Production automation gate */
  String sessionTitle(boolean ignored){return "session";}
- void note(String ignored){}
+ String lastNote="";
+ void note(String message){lastNote=message;}
  int queue;
  /* Production end request */
  void stopBoth(){dismissEnd();active=false;queue++;}
 }
 final class Keep {
- static WeakReference<Keep> running;
- static WeakReference<Main> attached;
+ static final String CONSOLE="dev.y700.duallab.OPEN_CONSOLE";
+ static WeakReference<Keep> running=new WeakReference<>(null);
+ static WeakReference<Main> attached=new WeakReference<>(null);
  final WeakReference<Main> session;
  final int serial;
  final String action="session-specific";
@@ -511,10 +1004,11 @@ final class AlertDialog {
 final class AutoEntry {
  Runnable then;
  int mask,calls;
- boolean refuse;
+ boolean refuse,renewal;
  boolean busy(){return mask!=0;}
- void start(int participants,Runnable done){
-  calls++;
+ void start(int participants,Runnable done){start(participants,done,false);}
+ void start(int participants,Runnable done,boolean renewal){
+  this.renewal=renewal;calls++;
   if(!refuse){mask=participants;then=done;}
  }
  Runnable finish(){

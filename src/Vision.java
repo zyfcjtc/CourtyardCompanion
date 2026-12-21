@@ -270,15 +270,23 @@ final class Vision implements AutoCloseable {
  boolean recoveryYard(){
   return atCourtyard()&&dailyYard()&&!navigationBlocked();
  }
- boolean navigationBlocked(){
-  return blockedBy("I_ACCEPT","UI_CONFIRM","UI_REWARD","AD_CLOSE_RED","UI_BACK_RED",
+ boolean navigationBlocked(){return navigationBlocked(false);}
+ // Only the verified card inventory may use its own red back arrow.
+ boolean navigationBlocked(boolean cardBack){
+  return !cardBack&&blockedBy("UI_BACK_RED")||blockedBy("I_ACCEPT","UI_CONFIRM","UI_REWARD","AD_CLOSE_RED",
      "GEAR_PROMPT","SC_CONTRACT","COOP","INVITE_ENSURE","LOAD_FRIEND","AGAIN",
      "READY","FORMATION","VICTORY","WIN","REWARD","REWARD_STATISTICS","TREASURE","FALSE",
      "DISABLE_7DAYS_DIFF_SOUL","ROOM_LEAVE","SIX_PROMPT","MAX_PROMPT");
  }
  // Recovery may abandon a navigation page, never a pending action or a formation.
- Point recoveryTree(){
-  Point tree=courtyardTree();
+ Point recoveryTree(){return safeTree(courtyardTree());}
+ // A guild arrow sits ten pixels farther right. Both layouts require an
+ // aligned, bright arrow and tree; no fixed-coordinate fallback is allowed.
+ Point realmRecoveryTree(){
+  Point tree=courtyardTree(true);
+  return safeTree(tree!=null?tree:courtyardTree());
+ }
+ private Point safeTree(Point tree){
   return tree==null||picker()||gearNotice()||has("ROOM_CREATE","CREATE_TITLE","ROOM_DIALOG")||
       navigationBlocked()?null:tree;
  }
@@ -329,6 +337,22 @@ final class Vision implements AutoCloseable {
   if(!cardPackTitle("CARD_RESULT_TITLE")||has("YARD_SKIP"))return null;
   Point p=find("YARD_CLOSE");
   if(p==null||Math.abs(p.x-1186)>6||Math.abs(p.y-74)>6)return null;
+  return pinkCross(p);
+ }
+ // The same pink cross appears on other pages. Require both overlapping crops
+ // at the full-screen notice corner, then let login verify its caption.
+ Point duelCross(){
+  Point lower=tapPoint("YARD_CLOSE");
+  if(lower==null||Math.abs(lower.x-1215)>3||Math.abs(lower.y-69)>3)return null;
+  Point center=tapPoint("UI_BACK_RED");
+  if(center==null||Math.abs(center.x-lower.x)>2||Math.abs(center.y+10-lower.y)>2||
+    blockedBy("UI_CONFIRM","UI_REWARD","I_ACCEPT","AD_CLOSE_RED","COOP"))return null;
+  return pinkCross(center);
+ }
+ String duelCaption(NameReader reader)throws Exception{
+  return reader.readBox(frame,1055,620,140,34);
+ }
+ private Point pinkCross(Point p){
   Mat cross=frame.submat(p.y-11,p.y+12,p.x-20,p.x+20);
   try{
    double[] c=Core.mean(cross).val;
@@ -337,14 +361,40 @@ final class Vision implements AutoCloseable {
  }
  // The sign covers the receipt. Never use a close button from a different
  // corner, the character's speech bubble or the receipt's dismiss area.
- Point dailyFortuneClose(){
+ private Point fortuneCross(){
   Icon cross=icons.get("AD_CLOSE_RED");
   if(cross==null||cross.rgb.cols()>54||cross.rgb.rows()>56)return null;
   Mat corner=frame.submat(79,135,844,898);
   Point p;
   try{p=match(corner,cross.rgb,844,79,Math.max(.91,cross.min));}
   finally{corner.release();}
-  if(p==null||Math.abs(p.x-871)>3||Math.abs(p.y-107)>3)return null;
+  return p!=null&&Math.abs(p.x-871)<=3&&Math.abs(p.y-107)<=3?p:null;
+ }
+ // A cumulative prize covers the sign. Its large bag has a gold tag, blue
+ // beads, a gold fan and a red pouch. The small timeline icons cannot qualify.
+ boolean fortuneBagVisible(){
+  Scalar gold=new Scalar(165,88,0),amber=new Scalar(255,224,115);
+  if(fortunePixels(528,396,48,72,gold,amber)<750
+     ||fortunePixels(514,477,96,67,new Scalar(0,75,158),new Scalar(159,225,255))<570
+     ||fortunePixels(688,472,78,49,gold,amber)<820
+     ||fortunePixels(570,521,130,68,new Scalar(110,0,0),new Scalar(255,75,65))<1500)return false;
+  // Battle rewards use the same bag. The sign and courtyard receipt distinguish it.
+  return fortuneCross()!=null&&fortuneReceipt();
+ }
+ // Only called on a verified sign bag. A fading or blocked prompt still
+ // covers the underlying receipt, even when no tap is possible.
+ Point fortuneBagContinue(){
+  if(fortunePixels(520,239,260,65,Scalar.all(78),Scalar.all(151))<9500
+     ||fortunePixels(550,678,180,32,Scalar.all(0),Scalar.all(44))<2880||dailyBlocked())return null;
+  for(int x=556;x<724;x+=28){
+   int ink=fortunePixels(x,680,28,28,Scalar.all(122),Scalar.all(255));
+   if(ink<24||ink>355)return null;
+  }
+  return new Point(640,692);
+ }
+ Point dailyFortuneClose(){
+  Point p=fortuneCross();
+  if(p==null)return null;
   Scalar paper=new Scalar(178,161,141),white=Scalar.all(255);
   // Stable orange labels on pale paper: 第, 奖励, 累计奖励. The serial,
   // prediction, reward contents and the character at right may all change.
@@ -728,12 +778,15 @@ final class Vision implements AutoCloseable {
   }
   return recoveryTree()!=null?DailyFinish.View.MAP:DailyFinish.View.UNKNOWN;
  }
- Point courtyardTree(){
+ Point courtyardTree(){return courtyardTree(false);}
+ // Only used after both guild/realm anchors have been independently confirmed.
+ Point realmTree(){return courtyardTree(true);}
+ private Point courtyardTree(boolean realm){
   if(!icons.containsKey("UI_BACK_YELLOW")||!icons.containsKey("YARD_TREE"))return null;
   Point back=find("UI_BACK_YELLOW");
-  if(back==null||Math.abs(back.x-41)>4||Math.abs(back.y-39)>4)return null;
+  if(back==null||Math.abs(back.x-(realm?51:41))>4||Math.abs(back.y-39)>4)return null;
   Point tree=find("YARD_TREE");
-  if(tree==null||Math.abs(tree.x-back.x-75)>3||Math.abs(tree.y-back.y+2)>3)return null;
+  if(tree==null||Math.abs(tree.x-back.x-75)>3||Math.abs(tree.y-back.y+(realm?0:2))>3)return null;
   // Correlation alone also matches both icons through a dark modal backdrop.
   Mat arrow=gray().submat(back.y-20,back.y+20,back.x-20,back.x+20);
   Mat crown=gray().submat(tree.y-20,tree.y+20,tree.x-20,tree.x+20);

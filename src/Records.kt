@@ -42,7 +42,7 @@ internal fun HistoryScreen(h: Hub) {
                 }
             }
         }
-        Text(snapshot?.summary() ?: "暂无日常或刷绘卷记录", style = MaterialTheme.typography.bodyMedium)
+        Text(snapshot?.summary() ?: "暂无任务记录", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val insets = PaddingValues(10.dp)
             FilledTonalButton(onClick = { h.results() }, modifier = Modifier.weight(1f), contentPadding = insets) {
@@ -152,7 +152,7 @@ private fun ReportContent(state: RunHistory.Snapshot?, sample: Boolean, canPrevi
                     Paper {
                         Text(if (report == null) "暂时没有任务结果" else "这次只保存了任务总计",
                             style = MaterialTheme.typography.titleMedium)
-                        Text("执行一次日常或刷绘卷后，这里会按账号显示结果。",
+                        Text("执行任务后，这里会按账号显示结果。",
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                         if (canPreview) {
                             FilledTonalButton(onClick = toggleSample) { Text("查看双号示例") }
@@ -179,7 +179,7 @@ private fun ReportContent(state: RunHistory.Snapshot?, sample: Boolean, canPrevi
                     Spacer(Modifier.fillMaxWidth().height(10.dp)
                         .background(colors.surface, RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)))
                     val run = report.journal
-                    if (run.status == RunJournal.Status.PARTIAL) {
+                    if (run.status.partial()) {
                         val scope = if (run.dailyMask() == 1) "" else "两个账号都"
                         Text("${scope}确认开启 100 点宝箱后，花合战才算完成。",
                             Modifier.padding(top = 12.dp), color = colors.tertiary)
@@ -187,7 +187,7 @@ private fun ReportContent(state: RunHistory.Snapshot?, sample: Boolean, canPrevi
                         Text("请核对未确认的项目。助手不会自动重试。",
                             Modifier.padding(top = 12.dp), color = colors.tertiary)
                     }
-                    if (run.mode != 2) {
+                    if (run.mode != 2 && !run.renewal()) {
                         Text("庭院事务只记录游戏显示的领取结果，无法逐项确认签到、友情等。",
                             Modifier.padding(top = 12.dp), color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
@@ -206,6 +206,7 @@ private fun ResultSummary(report: RunReport, state: RunHistory.Snapshot?) {
     Text(report.title(), style = MaterialTheme.typography.titleLarge)
     Text(run.outcome(live), style = MaterialTheme.typography.titleMedium,
         color = if (live || run.successful()) colors.secondary else colors.tertiary)
+    report.realmNotice(live)?.let { Text(it, color = colors.tertiary) }
     if (run.total > 0) {
         val scope = if (report.kind == Battle.LOCAL) "全队" else ""
         val reason = when {
@@ -266,7 +267,7 @@ internal fun ProgressCard(h: Hub) {
     if (path == null && !login) {
         val state = remember(h, revision) { RunHistory.read(a) } ?: return
         val run = state.report.journal
-        val info = if (state.failed || !run.successful()) state.summary() else buildString {
+        val info = if (state.failed || state.report.needsFullSummary()) state.summary() else buildString {
             append(run.stamp()).append(" · ").append(state.report.title()).append('\n')
             append(run.outcome(state.live))
             if (run.limited()) append(" · 达到时限")
@@ -341,6 +342,7 @@ private fun ProgressHeader(title: String, detail: String) {
 private fun progressDetail(path: RunSteps, task: Tasks?, now: Long): String {
     val note = when {
         task == null -> if (path.hasBattle) "登录完成后继续，首轮挑战才开始计时" else "自动登录完成后继续"
+        task.phase == Tasks.REALM -> task.progress()
         task.timer.wrapRequested() -> "不再续战，按原设置收尾"
         task.timer.expired(now) && task.round < path.rounds -> "已到时，不再开新局"
         Main.waiting(task) -> RunSteps.Notice.WAIT.home

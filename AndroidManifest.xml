@@ -16,6 +16,7 @@
 <activity android:name=".Main" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection|colorMode|fontWeightAdjustment" android:exported="true" android:launchMode="singleTask">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>
+<receiver android:name=".RealmReminders" android:enabled="${serviceEnabled}" android:exported="false"/>
 <service android:name=".Keep" android:enabled="${serviceEnabled}" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="true">
 <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User controlled local dual virtual display session"/>
 </service>

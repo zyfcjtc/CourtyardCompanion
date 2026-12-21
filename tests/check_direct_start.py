@@ -37,6 +37,8 @@ def editor_test(out):
         fixture = fixture.replace("/* Production " + name + " */", body)
     begin = src.index("private class Form(")
     fixture = fixture.replace("/* Production form */", src[begin:src.index("\n}", begin) + 2])
+    begin = src.index("private val cardKinds =")
+    fixture = fixture.replace("/* Production realm editor */", src[begin:src.index("\n@Composable", begin)])
     for label in ("单刷账号", "模式", "庭院一键完成"):
         begin = src.index("form.update {", src.rindex('("' + label + '"'))
         fixture = fixture.replace("/* " + label + " */", src[begin:src.index("}", begin) + 1])
@@ -44,6 +46,8 @@ def editor_test(out):
     for item, start in (("label", "val loginOnly ="), ("action", "val action = when {")):
         begin = home.index(start, home.index("fun HomeActions("))
         fixture = fixture.replace("/* Production " + item + " */", home[begin:home.index("}", begin) + 1])
+    begin = home.index("val detail = when {", home.index("fun HomeScreen("))
+    fixture = fixture.replace("/* Production detail */", home[begin:home.index("}", begin) + 1])
     kotlin = out / "EditorRegression.kt"
     kotlin.write_text(fixture, encoding="utf-8")
     hub_source = out / "Hub.java"
@@ -54,7 +58,6 @@ def editor_test(out):
     members = "\n".join(constants + [method(hub, signature) for signature in methods])
     hub_source.write_text("""
 package dev.y700.duallab;
-class SystemClock { static long now; static long elapsedRealtime(){return now;} }
 class Hub {
  final Main a;
  final PlanManager ui;
@@ -101,6 +104,38 @@ def main():
     activity = (ROOT / "src/Main.java").read_text(encoding="utf-8")
     fixture = fixture.replace("/* Production automation gate */", "\n".join(
         method(activity, sig) for sig in ("boolean interactiveUnlocked(", "boolean canAutomate(")))
+    bridge = (ROOT / "src/Bridge.java").read_text(encoding="utf-8")
+    launch = [line for line in bridge.splitlines()
+              if line.startswith((" static final String LAUNCHED=", " private static final int NORMAL="))]
+    launch += [method(bridge, sig) for sig in ("static int launchMode(", "private boolean stopped(",
+                                               "String absent(", "String launch(")]
+    fixture = fixture.replace("/* Production game probe */", "\n".join(launch))
+    clicks = activity[activity.index(" private final java.util.ArrayDeque<Intent> reminderIntents="):
+                      activity.index(" void navigateBack(")]
+    lifecycle = "\n".join(method(activity, sig) for sig in ("@Override protected void onResume(",
+                                                          "@Override protected void onNewIntent("))
+    fixture = fixture.replace("/* Production renewal start */", lifecycle.replace("@Override ", "")
+                              .replace("super.onNewIntent(intent);", "").replace("super.onResume();", "") + clicks)
+    fixture = fixture.replace("/* Production probe opcode */",
+                              next(line for line in bridge.splitlines() if "static final int GAME_ABSENT=" in line))
+    reminders = (ROOT / "src/RealmReminders.java").read_text(encoding="utf-8")
+    alerts = [line for line in reminders.splitlines()
+              if line.startswith((" private static final String CHANNEL=", " private static final String DUE=", " static final String CHECK=",
+                                  " private static final String FAILURE=",
+                                  " private static final int FAILURE_ID="))]
+    alerts += [method(reminders, sig) for sig in ("static boolean enabled(", "private static boolean enabled(",
+                                                 "static boolean failureEnabled(", "static boolean prepareFailureChannel(",
+                                                 "static boolean failure(")]
+    fixture = fixture.replace("/* Production realm alerts */",
+                              "\n".join(alerts).replace("android.R.drawable.stat_notify_error", "1"))
+    fixture = fixture.replace("/* Production reminder click */", "\n".join(
+        method(reminders, sig) for sig in ("private static RealmDue read(", "private static boolean current(",
+                                          "static synchronized boolean schedule(",
+                                          "private static PendingIntent pending(", "@Override public void onReceive(",
+                                          "private static boolean post(", "static synchronized boolean pendingRetry(",
+                                          "static synchronized boolean launch(",
+                                          "static synchronized RealmDue consume(")).replace("@Override ", "")
+                              .replace("android.R.drawable.ic_popup_reminder", "2"))
     # Reuse the in-memory SharedPreferences from the isolated PlanStore suite.
     storage = (ROOT / "tests/PlanStoreRegression.java").read_text(encoding="utf-8")
     prefs = storage[storage.index("final class Main implements"):storage.index("final class PlanStoreRegression")]
@@ -119,7 +154,8 @@ def main():
         subprocess.run([tool("javac"), "--release", "8", "-encoding", "UTF-8",
                         "-classpath", out, "-d", out, java, ROOT / "tests/SharedPreferences.java",
                         *(ROOT / "src" / name for name in ("Battle.java", "RunPlan.java", "RunSteps.java",
-                                                          "Instances.java", "PlanDraft.java", "PlanStore.java"))],
+                                                          "Instances.java", "PlanDraft.java", "PlanStore.java",
+                                                          "RealmOptions.java", "RealmDue.java"))],
                        check=True)
         editor_test(out)
         subprocess.run([tool("java"), "-cp", out, "dev.y700.duallab.DirectStartRegression"],

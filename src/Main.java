@@ -28,7 +28,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
  private final BroadcastReceiver off=new BroadcastReceiver(){
   public void onReceive(Context context,Intent event){
    if(!Intent.ACTION_SCREEN_OFF.equals(event.getAction()))return;
-   panelRun.restore();
+   cancelReminder();panelRun.restore();
    if(opening){stopBoth();note("锁屏已取消排队中的启动操作");return;}
    if(auto.busy())auto.cancel("屏幕已关闭，自动登录停止，请亮屏后重新启动");
    login.cancel();
@@ -86,6 +86,9 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   switch(task.phase){
    case Tasks.IDENTIFY:return RunSteps.Stage.NAMES;
    case Tasks.DAILY:return RunSteps.Stage.DAILY;
+   case Tasks.REALM:
+    RealmFlow flow=task.realm;
+    return flow!=null&&flow.renewalIdentifying()?RunSteps.Stage.NAMES:RunSteps.Stage.REALM;
    case Tasks.PREP:return RunSteps.Stage.PREP;
    case Tasks.ROOM:return RunSteps.Stage.ROOMS;
    case Tasks.FIGHT:return RunSteps.Stage.BATTLE;
@@ -119,8 +122,8 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   switch(outcome){
    case COMPLETE:case CLOSED:result=RunSteps.Notice.COMPLETE;break;
    case STOPPED:result=RunSteps.Notice.STOPPED;break;
-   case PARTIAL:result=RunSteps.Notice.PARTIAL;break;
-   case CLOSE_UNCLEAR:result=RunSteps.Notice.CHECK;break;
+   case PARTIAL:case PARTIAL_CLOSED:result=RunSteps.Notice.PARTIAL;break;
+   case CLOSE_UNCLEAR:case PARTIAL_CLOSE_UNCLEAR:result=RunSteps.Notice.CHECK;break;
    default:result=RunSteps.Notice.FAILED;
   }
   note(message,result);
@@ -175,7 +178,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   private IBinder screenService;
   volatile int id=-1; int before,delivered;long last;
   Slot(int num){i=num;}
-  void open(boolean game,int serial)throws Exception{
+  void open(boolean game,int serial,boolean renewal)throws Exception{
    Preview p=new Preview(Main.this,i,new Handler(capture.getLooper()));
    preview=p; before=delivered=0;last=SystemClock.elapsedRealtime();
    FutureTask<Void> f=new FutureTask<>(()->{p.init();p.window(view.getHolder().getSurface());return null;});
@@ -186,7 +189,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
    if(!launching(serial)){close();return;}
    if(game){
     int original=user,screen=id;
-    String response=checked(()->launching(serial)&&bridge==screenService&&user==original&&id==screen,2,i,1,original);
+    String response=checked(()->launching(serial)&&bridge==screenService&&user==original&&id==screen,2,i,Bridge.launchMode(renewal),original);
     if("stale".equals(response)){close();return;}
     note("屏幕 "+id+"   "+response);return;
    }
@@ -292,7 +295,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
    }
   });if(!interrupted)note("全部画面已结束",RunSteps.Notice.IDLE);});
  }
- // A successful daily may retire only the slots selected for this run.
+ // Only the slots selected for this run may be retired after verified cleanup.
  void finishGames(Tasks source,DailyFinish end,String message){
   if(source.generation!=end.generation||source.phase!=Tasks.SHUTDOWN||!source.running)return;
   boolean ownerOnly=end.dailyMask==1;
@@ -347,7 +350,8 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   }
   previewPanel.extras.setVisibility(any?View.VISIBLE:View.GONE);
  }
- void openSet(int mask,boolean test){
+ void openSet(int mask,boolean test){openSet(mask,test,false);}
+ void openSet(int mask,boolean test,boolean renewal){
   if(uiPreview){plans.toast("界面预览不会启动游戏");return;}
   if(loadingResources){plans.toast("正在读取本机资源，请稍后重试");return;}
   if(!canAutomate()||!visible||retiring){note("请等所有画面结束后再启动");return;}
@@ -364,7 +368,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
    finishLaunch("无法启动前台服务，请返回助手检查后台运行设置",RunSteps.Notice.FAILED);return;
   }
   updateMeter();
-  work.execute(()->advance(mask,test,serial));
+  work.execute(()->advance(mask,test,serial,renewal));
  }
  boolean launching(int serial){return serial==queue&&serial!=cancelledLaunch&&active&&!closing&&!disposed;}
  // Cancel just the queue started by this login. Already running displays belong to the user.
@@ -376,23 +380,23 @@ public class Main extends androidx.activity.ComponentActivity implements Service
     finishLaunch("已停止登录，未继续启动剩余实例",null); // AutoEntry has already reported the reason.
   });
  }
- void advance(int mask,boolean test,int serial){
+ void advance(int mask,boolean test,int serial,boolean renewal){
   if(!launching(serial))return;
   for(Slot s:slots)if((mask&(1<<s.i))!=0&&s.id<0){
-   try{s.open(!test,serial);}
+   try{s.open(!test,serial,renewal);}
    catch(Exception ex){
     s.close();if(launching(serial))finishLaunch("启动失败，请重新检测游戏或检查 Shizuku",RunSteps.Notice.FAILED);return;
    }
    if(!launching(serial))return; // stopBoth has already queued the releases.
    if(!test&&(mask>>(s.i+1))!=0){
     if(!auto.busy())note("请先为"+dashboard.instance(s.i)+"选择对应实例。游戏打开后自动启动下一个。",RunSteps.Notice.WAIT);
-    waitForGame(s,mask&~(1<<s.i),serial,SystemClock.elapsedRealtime()+60000);
+    waitForGame(s,mask&~(1<<s.i),serial,SystemClock.elapsedRealtime()+60000,renewal);
     return;
    }
   }
   finishLaunch(test?(mask==1?"点击本体画面检查触控":"分别点击两个画面检查触控"):"请核对系统选择器与角色，已登录可在「实例与登录」学习入口",RunSteps.Notice.IDLE);
  }
- void waitForGame(Slot s,int remaining,int serial,long until){
+ void waitForGame(Slot s,int remaining,int serial,long until,boolean renewal){
   ui.postDelayed(()->{
    if(!launching(serial))return;
    work.execute(()->{
@@ -400,10 +404,10 @@ public class Main extends androidx.activity.ComponentActivity implements Service
     if(SystemClock.elapsedRealtime()>=until){finishLaunch("未确认上一屏已打开，请检查选择器并单独启动剩余实例",RunSteps.Notice.WAIT);return;}
     try{
      if(s.preview!=null&&s.preview.received>0&&"1".equals(call(7,s.i,null))){
-      advance(remaining,false,serial);return;
+      advance(remaining,false,serial,renewal);return;
      }
     }catch(Exception unsupported){finishLaunch("系统无法确认游戏状态，请手动启动剩余实例",RunSteps.Notice.WAIT);return;}
-    waitForGame(s,remaining,serial,until);
+    waitForGame(s,remaining,serial,until,renewal);
    });
   },900);
  }
@@ -461,6 +465,8 @@ public class Main extends androidx.activity.ComponentActivity implements Service
    note("界面预览 · 模拟账号，未连接游戏");
    return;
   }
+  RealmReminders.restore(this);
+  if(state==null&&getIntent()!=null)reminderIntents.add(getIntent());
   Shizuku.addRequestPermissionResultListener(perm);Shizuku.addBinderReceivedListenerSticky(ready);
  }
  private final Runnable meter=this::refreshMeter;
@@ -493,10 +499,29 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   if(panelRun!=null&&panelRun.key(e))return true;
   return super.dispatchKeyEvent(e);
  }
- @Override protected void onResume(){super.onResume();updates.resumed();}
+ @Override protected void onResume(){
+  super.onResume();updates.resumed();
+  // Android can deliver several intents before one resume. Rebind each valid
+  // one-shot action, but only start the first eligible check (or its retry).
+  String key=reminder!=null&&reminder.current()?reminder.request.key():null;
+  RealmDue request=null;
+  boolean held=false;
+  while(!reminderIntents.isEmpty()){
+   RealmDue next=RealmReminders.consume(this,reminderIntents.remove());
+   if(next==null)continue;
+   if(key==null)key=next.key();
+   if(key.equals(next.key()))request=next;else held=true;
+  }
+  if(held)plans.toast("正在准备结界检查，另一条提醒已保留");
+  if(request!=null){
+   cancelProbe();
+   reminder=new RenewalStart(request);
+   reminder.run();
+  }
+ }
  @Override protected void onPause(){panelRun.paused();super.onPause();}
  @Override protected void onStop(){
-  dismissEnd();visible=false;ui.removeCallbacks(meter);auto.onHidden();if(login.busy())login.cancel();
+  cancelReminder();dismissEnd();visible=false;ui.removeCallbacks(meter);auto.onHidden();if(login.busy())login.cancel();
   if(bot!=null)bot.onHidden();
   frames.releaseIfIdle();
   if(active){Keep.update(this);Log.i(Main.TAG,"console background · login="+auto.busy());}
@@ -521,8 +546,81 @@ public class Main extends androidx.activity.ComponentActivity implements Service
  }
  @Override protected void onNewIntent(Intent intent){
   super.onNewIntent(intent);
+  if(!uiPreview&&RealmReminders.CHECK.equals(intent.getAction())){
+   // Main is exported. Each saved plan has at most two timers per account.
+   if(reminderIntents.size()<4*PlanStore.LIMIT)reminderIntents.add(intent);
+   return;
+  }
+  cancelReminder();
   if(Keep.requestsEnd(this,intent.getAction()))requestEnd();
   else if(hub!=null&&hub.tab!=Hub.EDITOR&&Keep.CONSOLE.equals(intent.getAction()))hub.show(Hub.HOME);
+ }
+ private final java.util.ArrayDeque<Intent> reminderIntents=new java.util.ArrayDeque<>();
+ private volatile RenewalStart reminder;
+ private void cancelReminder(){
+  cancelProbe();
+  // Android has spent the one-shot actions even if we stop before onResume.
+  // Rotate valid taps without passing any ticket to RenewalStart.
+  while(!reminderIntents.isEmpty())RealmReminders.consume(this,reminderIntents.remove());
+ }
+ // A completed probe does not own newer clicks waiting for onResume.
+ private void cancelProbe(){
+  if(reminder!=null)ui.removeCallbacks(reminder);
+  reminder=null;
+ }
+ // Cold launches may still be binding Shizuku and loading game instances.
+ // This continuation is never persisted, and is dropped on stop or screen off.
+ private final class RenewalStart implements Runnable {
+  final RealmDue request;
+  final int serial=queue;
+  final long until=SystemClock.elapsedRealtime()+15000;
+  RenewalStart(RealmDue request){this.request=request;}
+  boolean current(){
+   return reminder==this&&queue==serial&&visible&&!disposed&&!active&&!closing&&SystemClock.elapsedRealtime()<until;
+  }
+  void reject(String message){
+   if(reminder!=this)return;
+   cancelProbe();
+   if(visible&&!disposed){
+    if(RealmReminders.pendingRetry(Main.this,request))message+="。提醒已保留，可稍后再点";
+    note(message);plans.toast(message);
+   }
+  }
+  public void run(){
+   if(reminder!=this)return;
+   if(!current()||!interactiveUnlocked()||plans.blocked()||hub.tab==Hub.EDITOR||dashboard.failed){
+    reject("请保持助手在前台并检查服务和游戏状态，未启动"+request.title());return;
+   }
+   if(!hasWindowFocus()||bridge==null||dashboard.current==null||loadingResources){
+    ui.postDelayed(this,200);return;
+   }
+   RunPlan p=plans.renewable(request);
+   if(p==null){reject("请核对方案和游戏实例，未启动"+request.title());return;}
+   IBinder service=bridge;
+   int revision=dashboard.revision;
+   int[] users={slots[0].user,slots[1].user};
+   note("正在检查游戏是否已关闭…");
+   work.execute(()->{
+    boolean absent=true;
+    try{
+     for(int i=0;i<2;i++)if((p.dailyMask()&(1<<i))!=0&&
+       !"absent".equals(checked(()->current()&&service==bridge,Bridge.GAME_ABSENT,i,users[i]))){
+      absent=false;break;
+     }
+    }catch(Exception unavailable){absent=false;}
+    boolean ready=absent;
+    ui.post(()->{
+     if(reminder!=this)return;
+     if(!current()||revision!=dashboard.revision||service!=bridge||hub.tab==Hub.EDITOR){
+      reject("运行条件已变化，未启动"+request.title());return;
+     }
+     if(!ready){reject("无法确认游戏已关闭，未启动"+request.title());return;}
+     cancelProbe();
+     if(RealmReminders.launch(Main.this,request)){hub.started();hub.show(Hub.HOME);}
+     else note("提醒或启动条件已变化，未启动"+request.title());
+    });
+   });
+  }
  }
  void navigateBack(){
   if(panelRun.running()){panelRun.restore();return;}
@@ -531,7 +629,7 @@ public class Main extends androidx.activity.ComponentActivity implements Service
   else if(hub.tab!=Hub.HOME)hub.show(Hub.HOME);else moveTaskToBack(true);
  }
  @Override protected void onDestroy(){
-  disposed=true;hot.destroy();updates.destroy();panelRun.destroy();unregisterReceiver(off);Keep.detach(this);hub.dispose();ui.removeCallbacks(meter);
+  cancelReminder();disposed=true;hot.destroy();updates.destroy();panelRun.destroy();unregisterReceiver(off);Keep.detach(this);hub.dispose();ui.removeCallbacks(meter);
   if(!uiPreview){Shizuku.removeBinderReceivedListener(ready);Shizuku.removeRequestPermissionResultListener(perm);}
   stopBoth();
   // stopBoth queues the display releases before the last capture callback.

@@ -134,11 +134,26 @@ final class RunReportTest {
   row(new ResultRows(old,false),2,"花合战","宝箱待核对",CHECK,"宝箱待核对",CHECK);
   RunJournal j=RunJournal.start(NOW,1,0,0,true,true).advance(YARD,0);
   check(j.recordHana(0,99,true,100)==null&&j.recordHana(1,101,false,100)==null,"inconsistent reading");
-  for(int score:new int[]{-1,0,1,55,99,100}){
+  for(int score:new int[]{-1,0,1,45,55,99,100}){
    RunJournal h=j.recordHana(0,100,true,100).recordHana(1,score,false,200).advance(HOME,0);
    reject(()->h.finish(CLOSED));
    reject(()->h.finish(COMPLETE));
    RunReport r=RunReport.start(h,null,true).observe(1,HANA_REWARD).observe(0,HANA_EMPTY);
+   RunReport beforeClose=r;
+   if(score>=0&&score<100){
+    for(int mask=0;mask<=3;mask++){
+     RunReport result=end(r,mask==3?PARTIAL_CLOSED:PARTIAL_CLOSE_UNCLEAR,mask);
+     String summary=result.summary(false,200);
+     check(!result.journal.successful()&&summary.contains(score+"/100")&&!summary.contains("已完成")&&
+       !summary.contains("已保留游戏")&&summary.contains(mask==3?"均已关闭":"关闭结果待核对"),"partial close summary");
+     row(new ResultRows(result,false),4,"关闭游戏",(mask&1)!=0?"已关闭":"待核对",(mask&1)!=0?DONE:CHECK,
+       (mask&2)!=0?"已关闭":"待核对",(mask&2)!=0?DONE:CHECK);
+    }
+    reject(()->end(beforeClose,PARTIAL_CLOSED,1));
+    reject(()->end(beforeClose,PARTIAL_CLOSE_UNCLEAR,3));
+   }else{
+    reject(()->h.finish(PARTIAL_CLOSED));reject(()->h.finish(PARTIAL_CLOSE_UNCLEAR));
+   }
    r=end(r,PARTIAL,0);
    check(!r.journal.successful()&&r.journal.hanaProgress(1)==score,"retained progress");
    check(!r.summary(false,200).contains("已完成"),"premature success");
@@ -349,7 +364,293 @@ final class RunReportTest {
       "1|0|0|4|0|0","1|0|0|8|0|0","1|0|0|256|0|0","1|0|0|0|0|1","1|0|0|0|0|4"})
    check(RunReport.decode(prefix+fields)==null,"accepted damaged v3 fields "+fields);
  }
+ static void realm(){
+  RunReport start=RunReport.start(RunJournal.start(NOW,1,0,0,false,false),null,false);
+  RunReport onlyBattle=RunReport.start(RunJournal.start(NOW,2,11,1,false,false),new Battle(0,Battle.SOLO,11,""),false);
+  reject(()->start.observe(0,NOTIFY_FAILED));
+  RunReport.Fact[] cards={CARD_ACTIVE,CARD_SET,CARD_SKIP},fosters={FOSTER_ACTIVE,FOSTER_SET,FOSTER_SKIP};
+  for(RunReport.Fact[] group:new RunReport.Fact[][]{cards,fosters}){
+   for(RunReport.Fact fact:group){
+    reject(()->onlyBattle.observe(0,fact));
+    RunReport received=reload(start.observe(0,fact));
+    check(received.observe(0,fact)==received,"duplicate realm receipt");
+    for(RunReport.Fact other:group)if(fact!=other){
+     reject(()->received.observe(0,other));
+     String encoded="3|"+start.journal.encode()+"|-1|0|0|"+(fact.bit|other.bit)+"|0|0";
+     check(RunReport.decode(encoded)==null,"conflicting outcomes persisted");
+    }
+   }
+  }
+  RunReport r=reload(start.observe(0,CARD_ACTIVE).observe(1,CARD_SET).observe(0,FOSTER_SET)
+     .observe(1,FOSTER_SKIP).observe(0,NOTIFY_FAILED));
+  facts(r,0,CARD_ACTIVE,FOSTER_SET,NOTIFY_FAILED);facts(r,1,CARD_SET,FOSTER_SKIP);
+  ResultRows rows=new ResultRows(r,false);
+  row(rows,1,"结界卡","生效中",QUIET,"已挂卡",DONE);
+  row(rows,2,"式神寄养","已寄养",DONE,"已跳过",QUIET);
+  row(rows,3,"到期提醒","设置失败",CHECK,"未记录",QUIET);
+  ResultRows one=new ResultRows(start.observe(1,CARD_SKIP).observe(0,FOSTER_ACTIVE),false);
+  row(one,1,"结界卡","未记录",QUIET,"已跳过",QUIET);
+  row(one,2,"式神寄养","寄养中",QUIET,"未记录",QUIET);
+  RunReport pair=RunReport.start(RunJournal.start(NOW,0,11,1,false,true),new Battle(0,Battle.LOCAL,11,""),true);
+  facts(reload(pair.observe(1,CARD_SET).observe(1,FOSTER_ACTIVE)),1,CARD_SET,FOSTER_ACTIVE);
+ }
+ static void growth(){
+  RunReport daily=RunReport.start(RunJournal.start(NOW,1,0,0,false,false),null,false);
+  RunReport single=RunReport.start(RunJournal.start(NOW,1,0,0,false,false,1),null,false);
+  RunReport battle=RunReport.start(RunJournal.start(NOW,2,11,1,false,false),
+     new Battle(0,Battle.LOCAL,11,""),false);
+  RunReport.Fact[] growth={GROW_FILLED,GROW_REPLACED,GROW_SKIP};
+  for(RunReport.Fact action:growth){
+   reject(()->single.observe(1,action));
+   for(int i=0;i<2;i++){
+    int side=i;
+    reject(()->battle.observe(side,action));
+    RunReport received=reload(daily.observe(side,action));
+    facts(received,side,action);facts(received,1-side);
+    check(received.observe(side,action)==received,"duplicate nursery receipt");
+    reject(()->received.observe(side,NOTIFY_FAILED));
+   }
+  }
+  for(RunReport.Fact action:new RunReport.Fact[]{GROW_FILLED,GROW_REPLACED}){
+   reject(()->daily.observe(0,action).observe(0,GROW_SKIP));
+   reject(()->daily.observe(0,GROW_SKIP).observe(0,action));
+   check(RunReport.decode("3|"+daily.journal.encode()+"|-1|0|0|0|"+(GROW_SKIP.bit|action.bit)+"|0")==null,
+     "conflicting nursery records");
+  }
+  RunReport both=reload(daily.observe(1,GROW_SKIP).observe(0,GROW_REPLACED).observe(0,GROW_FILLED));
+  facts(both,0,GROW_FILLED,GROW_REPLACED);facts(both,1,GROW_SKIP);
+  row(new ResultRows(end(both,FAILED,0),false),1,"结界育成","已补空位\n已替换满级",DONE,"已跳过",QUIET);
+  row(new ResultRows(single.observe(0,GROW_FILLED),false),1,"结界育成","已补空位",DONE,"未参与",QUIET);
+  row(new ResultRows(daily.observe(1,GROW_REPLACED),true),1,"结界育成","未记录",QUIET,"已替换满级",DONE);
+  RunReport pair=RunReport.start(RunJournal.start(NOW,0,11,1,false,true),new Battle(0,Battle.LOCAL,11,""),true);
+  RunReport full=reload(pair.observe(0,GROW_FILLED).observe(1,GROW_REPLACED).observe(1,GROW_FILLED)
+     .observe(1,CARD_SET).observe(0,FOSTER_ACTIVE).observe(0,NOTIFY_FAILED));
+  facts(full,0,GROW_FILLED,FOSTER_ACTIVE,NOTIFY_FAILED);
+  facts(full,1,GROW_REPLACED,GROW_FILLED,CARD_SET);
+  row(new ResultRows(full,false),3,"结界育成","已补空位",DONE,"已补空位\n已替换满级",DONE);
+ }
+ static void realmIsolation(){
+  RunReport daily=RunReport.start(RunJournal.start(NOW,1,0,0,false,false),null,false);
+  RunReport solo=RunReport.start(RunJournal.start(NOW,1,0,0,false,false,1),null,false);
+  RunReport battle=RunReport.start(RunJournal.start(NOW,2,11,1,false,false),
+     new Battle(0,Battle.LOCAL,11,""),false);
+  RunReport renewal=RunReport.start(RunJournal.renew(NOW,3,1),null,true);
+  RunReport.Fact[] failures={CARD_FAILED,FOSTER_FAILED,GROW_FAILED,REALM_FAILED};
+  String[] names={"挂卡异常","寄养异常","育成中断","结界检查异常"};
+  check(daily.realmNotice(true)==null,"ordinary run has no warning");
+  for(int i=0;i<failures.length;i++){
+   RunReport.Fact reason=failures[i];
+   reject(()->battle.observe(0,reason));
+   reject(()->solo.observe(1,reason));
+   reject(()->renewal.observe(0,reason));
+   for(int side=0;side<2;side++){
+    RunReport failed=reload(daily.observe(side,reason));
+    facts(failed,side,reason);facts(failed,1-side);
+    check(failed.realmNotice(true).contains(Battle.SIDES[side]+names[i]),"identify phase and actor");
+    check(!failed.realmNotice(true).contains("已继续"),"no premature recovery");
+    int actor=side;
+    for(RunReport.Fact other:failures)if(other!=reason)reject(()->failed.observe(actor,other));
+    RunReport stopped=end(failed,FAILED,0);
+    check(stopped.summary(false,0).contains("未继续日常"),"hard stop status missing");
+    RunReport resumed=reload(failed.observe(side,REALM_RESUMED));
+    facts(resumed,side,reason,REALM_RESUMED);facts(resumed,1-side);
+    check(!resumed.journal.yard&&!resumed.journal.homeConfirmed(),"a warning cannot advance the journal");
+    RunReport completed=end(advance(resumed,YARD,0),COMPLETE,0);
+    check(completed.journal.successful()&&completed.needsFullSummary(),"success still shows warnings on home");
+    check(completed.summary(false,0).contains("已跳过剩余结界任务"),"summary must disclose skipped work");
+    ResultRows rows=new ResultRows(completed,false);
+    String warning=names[i]+"\n已继续日常";
+    row(rows,1,"结界处理",side==0?warning:"未记录",side==0?CHECK:QUIET,side==1?warning:"未记录",side==1?CHECK:QUIET);
+   }
+  }
+  RunReport unfinished=end(advance(daily,YARD,0).observe(0,CARD_FAILED),FAILED,0);
+  check(unfinished.summary(false,0).contains("返回庭院待核对"),"yard receipt cannot prove home after a failed visit");
+  row(new ResultRows(unfinished,false),2,"返回庭院","待核对",CHECK,"待核对",CHECK);
+  reject(()->daily.observe(0,REALM_RESUMED));
+  reject(()->daily.observe(0,CARD_FAILED).observe(1,REALM_RESUMED));
+  String prefix="3|"+daily.journal.encode()+"|-1|0|0|";
+  check(RunReport.decode(prefix+REALM_RESUMED.bit+"|0|0")==null,"resume with no cause");
+  check(RunReport.decode(prefix+(CARD_FAILED.bit|GROW_FAILED.bit)+"|0|0")==null,"multiple failure causes");
+  // Recovery after a verified action must not erase that receipt or imply a second action.
+  RunReport pair=RunReport.start(RunJournal.start(NOW,0,11,1,true,true),
+     new Battle(0,Battle.LOCAL,11,""),true).observe(0,YARD_REWARD).observe(1,YARD_EMPTY);
+  pair=advance(pair,YARD,0).observe(0,CARD_ACTIVE).observe(1,CARD_SET).observe(1,CARD_FAILED).observe(1,REALM_RESUMED);
+  pair=advance(oneRound(pair),RunJournal.Event.BONUS_OFF,0);
+  pair=end(advance(advance(advance(pair,HANA,0),HANA,1),HOME,0),CLOSED,3);
+  check(pair.journal.successful()&&pair.journal.returned==1&&pair.journal.hanaComplete(),"normal cleanup still works");
+  row(new ResultRows(pair,false),2,"结界卡","生效中",QUIET,"已挂卡",DONE);
+  row(new ResultRows(pair,false),3,"结界处理","未记录",QUIET,"挂卡后返回异常\n已继续日常",CHECK);
+  RunReport afterSkip=reload(daily.observe(0,CARD_SKIP).observe(0,CARD_FAILED));
+  RunReport afterActive=reload(daily.observe(1,FOSTER_ACTIVE).observe(1,FOSTER_FAILED));
+  check(afterSkip.realmIssue(0).equals("卡页返回异常"),"skipped card is not an activation");
+  check(afterActive.realmIssue(1).equals("寄养页返回异常"),"existing foster is not a new placement");
+  RunReport foster=reload(solo.observe(0,FOSTER_SET).observe(0,FOSTER_FAILED));
+  row(new ResultRows(foster,false),1,"式神寄养","已寄养",DONE,"未参与",QUIET);
+  row(new ResultRows(foster,false),2,"结界处理","寄养后返回异常\n未继续日常",CHECK,"未参与",QUIET);
+  RunReport grow=reload(daily.observe(0,GROW_FILLED).observe(0,GROW_FAILED).observe(0,REALM_RESUMED));
+  row(new ResultRows(grow,false),1,"结界育成","已补空位",DONE,"未记录",QUIET);
+  row(new ResultRows(grow,false),2,"结界处理","育成中断\n已继续日常",CHECK,"未记录",QUIET);
+  reject(()->renewal.observe(1,CARD_FAILED));
+  reject(()->renewal.observe(1,GROW_FAILED));
+  for(RunReport.Fact failure:new RunReport.Fact[]{REALM_FAILED,FOSTER_FAILED}){
+   RunReport halted=reload(renewal.observe(1,failure));
+   reject(()->halted.observe(1,REALM_RESUMED));
+   RunJournal closed=halted.journal.advance(YARD,0).advance(HOME,0).finish(CLOSED);
+   reject(()->halted.finish(closed,3));
+   check(!end(halted,FAILED,0).summary(false,0).contains("日常"),"renewal cannot switch to daily");
+  }
+  RunReport ok=end(advance(solo,YARD,0),COMPLETE,0);
+  check(!ok.needsFullSummary()&&ok.realmNotice(false)==null,"ordinary success keeps compact summary");
+  RunReport reminder=end(advance(solo.observe(0,CARD_ACTIVE).observe(0,NOTIFY_FAILED),YARD,0),COMPLETE,0);
+  check(reminder.needsFullSummary()&&reminder.realmNotice(false)==null,"reminder failure is not a realm action error");
+ }
+ static void renewalCompatibility(){
+  // A pre-card notification receipt from the clone. Neither the wire format nor its action may drift.
+  String foster="3|2,1,1,0,0,1,0,0,0,CLOSED,123,50331717|-1|0|1|0|65536|3";
+  String card="3|2,1,1,0,0,1,0,0,0,CLOSED,123,117440581|-1|0|1|0|8192|3";
+  RunReport old=RunReport.decode(foster),next=RunReport.decode(card);
+  check(old!=null&&old.encode().equals(foster)&&old.title().equals("分身续寄养"),"original foster receipt");
+  check(next!=null&&next.encode().equals(card)&&next.title().equals("分身续挂结界卡"),"missing card renewal receipt");
+  check(RunReport.decode(foster.replace("50331717","117440581"))==null,"foster receipt on card renewal");
+  check(RunReport.decode(card.replace("117440581","50331717"))==null,"card receipt on foster renewal");
+  // Same trigger, but all three configured tasks have receipts on the clone only.
+  String all=card.replace("117440581",String.valueOf(117440581|(7<<27)))
+     .replace("|8192|","|"+(CARD_SET.bit|FOSTER_ACTIVE.bit|GROW_SKIP.bit)+"|");
+  RunReport combined=RunReport.decode(all);
+  check(combined!=null&&combined.encode().equals(all)&&combined.title().equals("分身结界检查"),
+     "combined realm receipts must persist alongside single-action records");
+  check(RunReport.decode(card.replace("117440581",String.valueOf(117440581|(7<<27))))==null,
+     "missing foster and growth receipts on a completed check");
+ }
+ static void renew(int side,int mask,boolean foster){
+  RunJournal j=RunJournal.renew(NOW,mask,side,foster);
+  RunReport r=reload(RunReport.start(j,null,true));
+  check(r.includes(side)&&!r.includes(1-side),"only the renewal target has receipts");
+  check(RunReport.decode(j.encode())==null,"renewal needs a detailed record");
+  reject(()->r.with(RunJournal.start(NOW,1,0,0,false,true,mask)));
+  reject(()->r.with(RunJournal.renew(NOW,mask,side,!foster)));
+  if(mask==3)reject(()->r.with(RunJournal.renew(NOW,3,1-side,foster)));
+  RunReport.Fact active=foster?FOSTER_ACTIVE:CARD_ACTIVE,set=foster?FOSTER_SET:CARD_SET,skip=foster?FOSTER_SKIP:CARD_SKIP;
+  RunReport.Fact failure=foster?FOSTER_FAILED:CARD_FAILED;
+  String label=foster?"式神寄养":"结界卡";
+  for(RunReport.Fact fact:RunReport.Fact.values()){
+   reject(()->r.observe(1-side,fact));
+   if(fact!=active&&fact!=set&&fact!=skip&&fact!=failure&&fact!=REALM_FAILED)reject(()->r.observe(side,fact));
+  }
+  ResultRows pending=new ResultRows(r,true);
+  check(pending.rows.size()==1,"renewal only shows its target action");
+  row(pending,0,label,side==0?"待确认":"未参与",side==0?WAIT:QUIET,
+     side==1?"待确认":"未参与",side==1?WAIT:QUIET);
+  RunJournal ready=j.advance(YARD,0).advance(HOME,0);
+  RunJournal closed=ready.finish(CLOSED),unclear=ready.finish(CLOSE_UNCLEAR);
+  reject(()->r.finish(closed,mask));
+  reject(()->r.finish(unclear,0));
+  reject(()->r.observe(side,skip).observe(side,NOTIFY_FAILED));
+  for(RunReport.Fact issue:new RunReport.Fact[]{failure,REALM_FAILED}){
+   RunReport failed=reload(r.realmStopped(side,issue));
+   reject(()->failed.observe(side,REALM_RESUMED));
+   RunReport stopped=end(failed,FAILED,0);
+   check(stopped.realmOutcome(side,false).equals(foster?"请核对寄养状态":"请核对结界卡状态"),"action-specific error");
+   check(!stopped.summary(false,0).contains("日常"),"renewal cannot resume daily");
+   row(new ResultRows(stopped,false),0,label,side==0?"待核对":"未参与",side==0?CHECK:QUIET,
+       side==1?"待核对":"未参与",side==1?CHECK:QUIET);
+  }
+  for(RunReport.Fact fact:new RunReport.Fact[]{active,set,skip}){
+   RunReport received=reload(r.observe(side,fact));
+   if(fact!=skip)received=reload(received.observe(side,NOTIFY_FAILED));
+   RunReport complete=reload(received.finish(closed,mask));
+   check(complete.closed(0)&&complete.closed(1)==(mask==3),"retain actual shutdown mask");
+   check(reload(received.finish(unclear,0)).has(side,fact),"receipt survives uncertain shutdown");
+   check(end(received.realmStopped(side,failure),FAILED,0).has(side,fact),"receipt survives return failure");
+   String text=complete.summary(false,0);
+   String result=fact==skip?"已跳过":fact==set?(foster?"已寄养":"已挂卡"):(foster?"寄养中":"生效中");
+   check(text.contains(Battle.SIDES[side])&&text.contains(result),"renewal receipt");
+   check(!text.contains(foster?"结界卡":"寄养"),"unrelated action");
+   check(!text.contains("已完成"),"a checked slot is not proof of a new placement");
+   check(text.contains("提醒设置失败")==(fact!=skip),"notification failure");
+   check(!text.contains("庭院事务")&&!text.contains("日常")&&!text.contains("副本"),"no daily results on renewal");
+   ResultRows table=new ResultRows(complete,false);
+   check(table.rows.size()==(fact==skip?1:2),"no unrelated rows");
+   ResultRows.Tone tone=fact==set?DONE:QUIET;
+   row(table,0,label,side==0?result:"未参与",side==0?tone:QUIET,side==1?result:"未参与",side==1?tone:QUIET);
+   if(fact!=skip)check(table.rows.get(1).label.equals("到期提醒"),"reminder shown separately");
+  }
+ }
+ static void realmCheck(int side,int mask,boolean foster,int jobs){
+  RunJournal j=RunJournal.renew(NOW,mask,side,foster,jobs);
+  RunReport r=reload(RunReport.start(j,null,true));
+  check(r.includes(side)&&!r.includes(1-side)&&r.title().equals(Battle.SIDES[side]+"结界检查"),"one target");
+  reject(()->r.with(RunJournal.renew(NOW,mask,side,foster)));
+  reject(()->r.with(RunJournal.renew(NOW,mask,side,foster,jobs^4)));
+  if((jobs&3)==3)reject(()->r.with(RunJournal.renew(NOW,mask,side,!foster,jobs)));
+  for(RunReport.Fact fact:RunReport.Fact.values())reject(()->r.observe(1-side,fact));
+  for(RunReport.Fact fact:new RunReport.Fact[]{YARD_REWARD,SOLO_STARTED,TEAM_SELECTED,HANA_REWARD,REALM_RESUMED,NOTIFY_FAILED})
+   reject(()->r.observe(side,fact));
+  RunReport.Fact[] facts={CARD_ACTIVE,FOSTER_SET,GROW_FILLED},issues={CARD_FAILED,FOSTER_FAILED,GROW_FAILED};
+  String[] labels={"结界卡","式神寄养","结界育成"},status={"生效中","已寄养","已补空位"};
+  String[] outcomes={"请核对结界卡状态","请核对寄养状态","请核对育成状态"};
+  RunJournal home=j.advance(YARD,0).advance(HOME,0);
+  RunJournal closed=home.finish(CLOSED),unclear=home.finish(CLOSE_UNCLEAR);
+  ResultRows pending=new ResultRows(r,true);
+  check(pending.rows.size()==Integer.bitCount(jobs),"show only the enabled tasks");
+  RunReport received=r;
+  int rowIndex=0;
+  for(int n=0;n<3;n++){
+   RunReport.Fact fact=facts[n],issue=issues[n];
+   if((jobs&(1<<n))==0){
+    reject(()->r.observe(side,fact));reject(()->r.observe(side,issue));
+    continue;
+   }
+   row(pending,rowIndex++,labels[n],side==0?"待确认":"未参与",side==0?WAIT:QUIET,
+       side==1?"待确认":"未参与",side==1?WAIT:QUIET);
+   RunReport stopped=end(received.realmStopped(side,issue),FAILED,0);
+   check(stopped.realmOutcome(side,false).equals(outcomes[n]),"the failed task may differ from the notification");
+   check(!stopped.summary(false,0).contains("日常"),"no daily handoff");
+   RunReport partial=r;
+   for(int other=0;other<3;other++)if(n!=other&&(jobs&(1<<other))!=0)partial=partial.observe(side,facts[other]);
+   RunReport missing=partial;
+   check(!missing.renewalReady(),"cannot signal home before all receipts");
+   reject(()->missing.with(j.advance(YARD,0)));
+   reject(()->missing.finish(closed,mask));reject(()->missing.finish(unclear,0));
+   received=reload(received.observe(side,fact));
+  }
+  check(received.renewalReady(),"complete receipt set before returning home");
+  RunReport complete=end(advance(advance(received,YARD,0),HOME,0),CLOSED,mask);
+  check(complete.closed(0)&&complete.closed(1)==(mask==3),"login and receipt scopes differ");
+  check(reload(received.finish(unclear,0)).journal.status==CLOSE_UNCLEAR,"uncertain shutdown retains receipts");
+  String text=complete.summary(false,0);
+  ResultRows rows=new ResultRows(complete,false);
+  check(rows.rows.size()==pending.rows.size(),"no unrelated results");
+  rowIndex=0;
+  for(int n=0;n<3;n++){
+   check(text.contains(status[n])==((jobs&(1<<n))!=0),"summary includes only enabled results");
+   if((jobs&(1<<n))==0)continue;
+   ResultRows.Tone tone=n==0?QUIET:DONE;
+   row(rows,rowIndex++,labels[n],side==0?status[n]:"未参与",side==0?tone:QUIET,
+       side==1?status[n]:"未参与",side==1?tone:QUIET);
+  }
+  if(jobs==7){
+   RunReport both=received.observe(side,GROW_REPLACED).observe(side,NOTIFY_FAILED);
+   String summary=reload(both.finish(closed,mask)).summary(false,0);
+   check(summary.contains("已补空位")&&summary.contains("已替换满级")&&summary.contains("提醒设置失败"),"combined receipts");
+   // A frame can expire after YARD was saved, before Tasks hands over to the home verifier.
+   RunReport late=advance(both,YARD,0).realmStopped(side,GROW_FAILED);
+   check(!late.renewalReady()&&end(late,FAILED,0).has(side,GROW_FAILED),"preserve failure after the last receipt");
+   RunReport stopped=both.realmStopped(side,GROW_FAILED);
+   check(both.renewalReady()&&!stopped.renewalReady(),"notification refusal is separate from action failure");
+   reject(()->stopped.finish(closed,mask));
+   check(end(stopped,FAILED,0).has(side,GROW_REPLACED),"preserve verified changes after failure");
+   RunReport skipped=r.observe(side,CARD_SKIP).observe(side,FOSTER_SKIP).observe(side,GROW_SKIP);
+   check(reload(skipped.finish(closed,mask)).journal.successful(),"three confirmed skips finish the check");
+   reject(()->skipped.observe(side,NOTIFY_FAILED));
+  }
+ }
  public static void main(String[] args){
+  realm();growth();realmIsolation();renewalCompatibility();
+  for(boolean foster:new boolean[]{true,false})for(int jobs:new int[]{foster?2:1,3,foster?6:5,7}){
+   realmCheck(0,1,foster,jobs);realmCheck(0,3,foster,jobs);realmCheck(1,3,foster,jobs);
+  }
+  for(boolean foster:new boolean[]{true,false}){renew(0,1,foster);renew(0,3,foster);renew(1,3,foster);}
   for(int first=0;first<2;first++){interruptedYard(first);paired(first);}
   repeatedEvidence();cloneOnly();ownerDaily();compatibility();example();otherDungeons();hanaProof();
   for(int first=0;first<2;first++)for(int level:new int[]{11,20,69,70,74,77})dualSolo(first,level);

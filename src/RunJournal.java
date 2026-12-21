@@ -7,7 +7,12 @@ import java.util.Locale;
 /** One immutable checkpoint. No identity, free text, screenshots or replayable approvals. */
 final class RunJournal {
  enum Event { YARD, ARM, SETTLED, RETURNED, LIMIT, LIMIT_BEFORE_TAP, WRAP_UP, WRAP_BEFORE_TAP, BONUS_OFF, HANA, HOME }
- enum Status { ACTIVE, COMPLETE, STOPPED, FAILED, CLOSED, CLOSE_UNCLEAR, PARTIAL }
+ enum Status {
+  ACTIVE, COMPLETE, STOPPED, FAILED, CLOSED, CLOSE_UNCLEAR, PARTIAL, PARTIAL_CLOSED, PARTIAL_CLOSE_UNCLEAR;
+  boolean closed(){return this==CLOSED||this==PARTIAL_CLOSED;}
+  boolean closeUnclear(){return this==CLOSE_UNCLEAR||this==PARTIAL_CLOSE_UNCLEAR;}
+  boolean partial(){return this==PARTIAL||this==PARTIAL_CLOSED||this==PARTIAL_CLOSE_UNCLEAR;}
+ }
  // Only new runs with an explicit set of options can attest to the individual cleanup steps.
  private static final int TRACK=1,WANT_HANA=2,WANT_CLOSE=4,BONUS=8,HANA_FIRST=16,HANA_SECOND=32,AT_HOME=64;
  private static final int LIMITED=128,WRAPPED=256,EARLY_END=LIMITED|WRAPPED;
@@ -19,7 +24,12 @@ final class RunJournal {
  private static final int SCORES=(SCORE_MASK<<SCORE_SHIFT)|(SCORE_MASK<<(SCORE_SHIFT+SCORE_BITS));
  // An unset bit keeps pre-single-account daily records byte-for-byte compatible.
  private static final int SINGLE=1<<(SCORE_SHIFT+2*SCORE_BITS);
- private static final int ALL=TRACK|WANT_HANA|WANT_CLOSE|CLEANUP|EARLY_END|SCORES|SINGLE;
+ // Keep the login mask for shutdown. The reminder identifies one account and
+ // trigger. Three extra bits describe the expected card, foster and growth receipts.
+ private static final int RENEW=1<<24,RENEW_CLONE=1<<25,RENEW_CARD=1<<26;
+ private static final int CHECK_SHIFT=27,CHECK_MASK=7<<CHECK_SHIFT;
+ private static final int RENEWAL=RENEW|RENEW_CLONE|RENEW_CARD|CHECK_MASK;
+ private static final int ALL=TRACK|WANT_HANA|WANT_CLOSE|CLEANUP|EARLY_END|SCORES|SINGLE|RENEWAL;
  final long started,elapsedMs;
  final int mode,level,total,armed,settled,returned;
  final boolean yard;
@@ -27,6 +37,16 @@ final class RunJournal {
  private final int flags;
  private boolean has(int bits){return (flags&bits)==bits;}
  int dailyMask(){return mode==2?0:has(SINGLE)?1:3;}
+ boolean renewal(){return has(RENEW);}
+ boolean cardRenewal(){return has(RENEW_CARD);}
+ boolean realmCheck(){return (flags&CHECK_MASK)!=0;}
+ boolean sameRenewal(RunJournal other){return ((flags^other.flags)&RENEWAL)==0;}
+ // Old records have no explicit mask. Their trigger was the only authorized task.
+ int renewalMask(){return realmCheck()?(flags&CHECK_MASK)>>>CHECK_SHIFT:!renewal()?0:cardRenewal()?1:2;}
+ boolean checksCard(){return (renewalMask()&1)!=0;}
+ boolean checksFoster(){return (renewalMask()&2)!=0;}
+ boolean checksGrowth(){return (renewalMask()&4)!=0;}
+ int renewalSide(){return !renewal()?-1:has(RENEW_CLONE)?1:0;}
  boolean limited(){return has(LIMITED);}
  boolean wrapped(){return has(WRAPPED);}
  boolean hanaRequested(){return has(WANT_HANA);}
@@ -64,16 +84,28 @@ final class RunJournal {
   if(limited()&&wrapped())return false;
   return (flags&EARLY_END)==0||returned>0&&returned<total&&armed==returned;
  }
+ private boolean hanaRead(int side){
+  int score=evidence(side);
+  return score==OPEN||score>=1&&score<=100; // stored 1..100 represents 0..99 points
+ }
  private boolean validCleanup(){
   if((flags&~ALL)!=0||!has(TRACK)&&(flags&~EARLY_END)!=0)return false;
   if(mode==2&&(yard||(flags&~(TRACK|EARLY_END))!=0))return false;
+  if(cardRenewal()&&!renewal())return false;
+  if(realmCheck()&&(!renewal()||!(cardRenewal()?checksCard():checksFoster())))return false;
+  if(has(RENEW_CLONE)&&(!renewal()||has(SINGLE)))return false;
+  if(renewal()&&(mode!=1||hanaRequested()||!closeRequested()))return false;
   if(has(SINGLE)&&has(HANA_SECOND))return false;
   if((flags&CLEANUP)!=0&&(!yard||!roundsDone()))return false;
   if(has(BONUS)&&!needsBonus())return false;
   if((flags&HANA_BOTH)!=0&&(!has(WANT_HANA)||!bonusDone()))return false;
   for(int i=0;i<2;i++)if(evidence(i)>OPEN||evidence(i)!=0&&!hanaConfirmed(i))return false;
   if(has(AT_HOME)&&(!needsHome()||!bonusDone()||!hanaDone()))return false;
-  if(status==Status.PARTIAL)return has(AT_HOME)&&!hanaComplete();
+  if(status.partial()){
+   if(!has(AT_HOME)||hanaComplete())return false;
+   // Older PARTIAL records kept the games even if the option was enabled.
+   return status==Status.PARTIAL||closeRequested()&&hanaRead(0)&&(has(SINGLE)||hanaRead(1));
+  }
   boolean closeResult=status==Status.CLOSED||status==Status.CLOSE_UNCLEAR;
   if(status!=Status.COMPLETE&&!closeResult)return true;
   // Old paired receipts can predate chest proof. Single-account runs cannot.
@@ -92,6 +124,23 @@ final class RunJournal {
   if(mode==2?dailyMask!=0:dailyMask!=1&&dailyMask!=3)throw new IllegalArgumentException("日常账号无效");
   int options=TRACK|(hana?WANT_HANA:0)|(close?WANT_CLOSE:0)|(dailyMask==1?SINGLE:0);
   return new RunJournal(time,mode,level,total,false,0,0,0,Status.ACTIVE,0,options);
+ }
+ static RunJournal renew(long time,int dailyMask,int side){
+  return renew(time,dailyMask,side,true);
+ }
+ static RunJournal renew(long time,int dailyMask,int side,boolean foster){
+  return renewalRecord(time,dailyMask,side,foster,0);
+ }
+ static RunJournal renew(long time,int dailyMask,int side,boolean foster,int enabledMask){
+  if(enabledMask<1||enabledMask>7)throw new IllegalArgumentException("结界检查选项无效");
+  return renewalRecord(time,dailyMask,side,foster,enabledMask);
+ }
+ private static RunJournal renewalRecord(long time,int dailyMask,int side,boolean foster,int jobs){
+  if((dailyMask!=1&&dailyMask!=3)||side<0||side>1||(dailyMask&(1<<side))==0)
+   throw new IllegalArgumentException("结界提醒账号无效");
+  int options=TRACK|WANT_CLOSE|RENEW|(side==1?RENEW_CLONE:0)|(dailyMask==1?SINGLE:0)|
+     (foster?0:RENEW_CARD)|(jobs<<CHECK_SHIFT);
+  return new RunJournal(time,1,0,0,false,0,0,0,Status.ACTIVE,0,options);
  }
  RunJournal advance(Event event,int n){return advance(event,n,elapsedMs);}
  RunJournal advance(Event event,int n,long elapsed){
@@ -173,6 +222,7 @@ final class RunJournal {
  }
  String summary(boolean live){return summary(live,elapsedMs);}
  String title(){
+  if(renewal())return Battle.SIDES[renewalSide()]+(realmCheck()?"结界检查":cardRenewal()?"续挂结界卡":"续寄养");
   if(mode==2)return Battle.shortTitle(level);
   String daily=has(SINGLE)?"本体日常":mode==1?"双号日常":"日常";
   return mode==1?daily:daily+" + "+Battle.shortTitle(level);
@@ -183,8 +233,12 @@ final class RunJournal {
    return "花合战宝箱待核对"+(status==Status.CLOSED?"，两个游戏均已关闭":"");
   switch(status){
    case PARTIAL:outcome="花合战未完成";break;
+   case PARTIAL_CLOSED:outcome="花合战未完成"+(has(SINGLE)?"，游戏已关闭":"，两个游戏均已关闭");break;
+   case PARTIAL_CLOSE_UNCLEAR:outcome="花合战未完成，关闭结果待核对";break;
    case COMPLETE:outcome="已完成";break;
-   case CLOSED:outcome=has(SINGLE)?"已完成，游戏已关闭":"已完成，两个游戏均已关闭";break;
+   case CLOSED:
+    // The slot may still be occupied or skipped. Only RunReport has that receipt.
+    outcome=(renewal()?"检查结束":"已完成")+(has(SINGLE)?"，游戏已关闭":"，两个游戏均已关闭");break;
    case CLOSE_UNCLEAR:outcome="关闭结果待核对";break;
    case STOPPED:outcome="已停止";break;
    case FAILED:outcome="未成功完成";break;
@@ -196,6 +250,7 @@ final class RunJournal {
   return new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.CHINA).format(new Date(started));
  }
  String progress(){
+  if(renewal())return homeConfirmed()?"已回庭院":"返回庭院待核对";
   String s="已结算 "+settled+" / "+total+" 轮";
   if(armed>settled)s+="  ·  第 "+armed+" 轮结果待核对";
   else if(settled>returned)s+="  ·  战后返回待核对";
@@ -203,11 +258,14 @@ final class RunJournal {
  }
  String summary(boolean live,long elapsed){return summary(live,elapsed,title(),progress());}
  String summary(boolean live,long elapsed,String title,String progress){
+  return summary(live,elapsed,title,progress,homeConfirmed());
+ }
+ String summary(boolean live,long elapsed,String title,String progress,boolean homeVerified){
   String s=stamp()+" 开始  ·  "+title;
   // After process death only the duration at the last checkpoint is known.
   if(elapsedMs>=0)s+="  ·  "+(status==Status.ACTIVE&&!live?"已记录 ":"用时 ")+duration(live?Math.max(elapsed,elapsedMs):elapsedMs);
   s+="\n"+outcome(live);
-  if(mode!=2)s+=yard?"  ·  庭院事务已核对":"  ·  庭院事务待核对";
+  if(mode!=2&&!renewal())s+=yard?"  ·  庭院事务已核对":"  ·  庭院事务待核对";
   if(total>0)s+="\n"+(limited()?"达到时限  ·  ":wrapped()?"手动收尾  ·  ":"")+progress;
   if(has(TRACK)&&mode!=2){
    if(needsBonus())s+=has(BONUS)?"\n御魂加成已关闭":"\n御魂加成待核对";
@@ -216,8 +274,8 @@ final class RunJournal {
     else if(!hanaDone())s+="\n花合战待核对";
     else s+="\n花合战  ·  本体 "+hanaResult(0)+(has(SINGLE)?"":"  ·  分身 "+hanaResult(1));
    }
-   s+=(mode==0||has(WANT_HANA)?"\n":"  ·  ")+(homeConfirmed()?(has(SINGLE)?"已回庭院":"双号已回庭院"):"返回庭院待核对");
-   if(has(WANT_CLOSE)&&status!=Status.CLOSED&&status!=Status.CLOSE_UNCLEAR)
+   s+=(mode==0||has(WANT_HANA)?"\n":"  ·  ")+(homeVerified?(has(SINGLE)?"已回庭院":"双号已回庭院"):"返回庭院待核对");
+   if(has(WANT_CLOSE)&&!status.closed()&&!status.closeUnclear())
     s+=status==Status.PARTIAL?"  ·  已保留游戏":"  ·  关闭游戏待核对";
   }
   if(!live&&(status==Status.ACTIVE||status==Status.STOPPED||status==Status.FAILED))

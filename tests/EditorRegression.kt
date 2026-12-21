@@ -45,6 +45,72 @@ private fun retry(quick: Boolean) {
 
 /* Production form */
 
+/* Production realm editor */
+
+private fun realmEditor() {
+    val draft = PlanDraft(null, false, false, true)
+    draft.fight(false)
+    val pair = RunPlan.dailyScope(0, 900, "甲", "乙", 3)
+    val solo = RunPlan.dailyScope(0, 900, "甲", "乙", 1)
+    val edits = RealmEdits(draft)
+    val plain = draft.build(pair).encode()
+    check((0..1).all { !edits.read(pair, it).growOn && !draft.realm(pair).side(it).grow() })
+    check(edits.read(pair, 0).summary(0).isEmpty())
+    check(edits.read(pair, 1).targets(1)[0] == "只寄到本体")
+    check(edits.read(pair, 0).targets(0)[1] == "优先寄到分身")
+    val card = RealmOptions.Rule(RealmOptions.FISH_ONLY, 6, false, 0, 18)
+    val away = RealmOptions.Rule(RealmOptions.TAIKO_ONLY, 5, true, 50, 0)
+    edits.change(pair, 0) { copy(card = card, foster = away, category = RealmOptions.UR,
+        target = RealmOptions.PEER_FIRST, cross = true, scanAll = true, position = 7,
+        growth = 1, growCategory = RealmOptions.MATERIAL) }
+    check(draft.build(pair).encode() == plain) { "Editing disabled tasks cannot enable them" }
+    check(edits.read(pair, 0).summary(0).isEmpty())
+    edits.change(pair, 1) { copy(fosterOn = true, growOn = true) }
+    val clone = draft.realm(pair).side(1)
+    check(clone.target == RealmOptions.PEER && clone.category == RealmOptions.N && clone.fill && !clone.replaceMax)
+    check(edits.read(pair, 1).summary(1).contains("只寄到本体 · N 卡 · 自动选未满级"))
+    check(edits.read(pair, 1).summary(1).contains("自家育成（实验） · 补空位 · N 卡"))
+    check(!edits.read(pair, 0).growOn)
+    edits.change(pair, 0) { copy(cardOn = true, fosterOn = true, growOn = true) }
+    val summary = edits.read(pair, 0).summary(0)
+    check(summary.size == 3 && summary[0].contains("仅斗鱼 · 仅 6 星") &&
+        summary[1] == "优先寄到分身 · UR 卡 · 第 7 格" && summary[2] == "自家育成（实验） · 替换满级式神 · 素材")
+    check(edits.read(pair, 0).tabLabel("本体") == "本体 · 3 项")
+    check(edits.read(pair, 1).tabLabel("分身") == "分身 · 2 项")
+    edits.remind(pair, 0, true)
+    edits.remind(pair, 1, true)
+    check(edits.read(pair, 0).summary(0, true).last() == "挂卡和寄养到期提醒")
+    val saved = draft.build(pair)
+    val copy = PlanDraft(RunPlan.decode(saved.encode()), false, false, true)
+    val reload = RealmEdits(copy)
+    check(reload.read(pair, 0).summary(0) == summary)
+    reload.change(pair, 0) { copy(cardOn = false) }
+    check(copy.realm(pair).remind(0))
+    reload.change(pair, 0) { copy(fosterOn = false, growOn = false) }
+    reload.remind(pair, 0, true) // A late tap after both timed actions were switched off.
+    check(reload.read(pair, 0).tabLabel("本体") == "本体 · 未开启")
+    check(!copy.realm(pair).side(0).enabled() && !copy.realm(pair).remind(0) && copy.realm(pair).remind(1))
+    check(reload.read(pair, 0).summary(0).isEmpty())
+    copy.dailyMask = 1
+    check(reload.read(solo, 0).target == RealmOptions.FRIENDS && !copy.realm(solo).enabled())
+    reload.change(solo, 0) { copy(fosterOn = true, growth = 2, growOn = true) }
+    check(copy.build(solo).realm.side(0).let { it.fill && it.replaceMax && it.target == RealmOptions.FRIENDS })
+    copy.dailyMask = 3
+    val renamed = RunPlan.dailyScope(0, 900, "甲", "丙", 3)
+    check(reload.read(renamed, 0).category == RealmOptions.N && !copy.realm(renamed).enabled())
+    reload.change(pair, 0) { copy(cardOn = true, fosterOn = true, growOn = true) }
+    check(!copy.realm(pair).remind(0) && copy.realm(pair).remind(1))
+    check(copy.build(pair).withRealm(copy.realm(pair).withReminder(0, true)).encode() == saved.encode()) {
+        "Restoring all choices and explicitly enabling the reminder must preserve the plan byte for byte"
+    }
+    reload.change(pair, 0) { copy(target = RealmOptions.PEER) }
+    check(!copy.realm(pair).side(0).cross && !copy.realm(pair).side(0).scanAll)
+    reload.change(pair, 0) { copy(target = RealmOptions.FRIENDS) }
+    check(copy.realm(pair).side(0).cross && copy.realm(pair).side(0).scanAll)
+    check(RealmEdits(PlanDraft(null, false, false, true).apply { fight(false) }).read(pair, 0).category == RealmOptions.N)
+    println("Realm editor: inactive edits, directions, independent sides, reminders and saved choices passed")
+}
+
 private fun dailyCallbacks() {
     val d = PlanDraft(null, false, false, true)
     val form = Form(d) {}
@@ -63,7 +129,18 @@ private fun dailyCallbacks() {
     check(d.participants() == 3)
 }
 
+private fun taskDetail(route: RunSteps?): String {
+    val h = object { fun detail() = "待机" }
+    /* Production detail */
+    return detail
+}
+
 private fun home() {
+    val checkOnly = RunSteps("本体结界检查", null, 0, 0, true, true, false, true, true, true, true)
+    check(taskDetail(checkOnly) == "仅执行该账号已开启的结界任务") { taskDetail(checkOnly) }
+    val daily = RunSteps("双号日常", null, 0, 0, true, true, false, true, true, true, false)
+    check(taskDetail(daily) == "庭院事务一键完成")
+    check(taskDetail(null) == "待机")
     val a = Main()
     a.active = false
     val h = Hub(a, null)
@@ -108,6 +185,7 @@ private fun home() {
 fun main() {
     home()
     dailyCallbacks()
+    realmEditor()
     retry(true)
     retry(false)
     println("Home status / login labels, editor daily callbacks and T13 submit / rejected launch / debounce / retry passed")

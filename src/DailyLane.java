@@ -14,7 +14,7 @@ final class DailyLane {
  private final String who;
  private volatile int state=LIST;
  private int tries,tabTaps;
- private boolean sixChosen,maxConfirmed,fortuneClosed;
+ private boolean sixChosen,maxConfirmed,fortuneClosed,fortuneBagDismissed;
  private final DailyRules rules;
  private long sampleAt,entryRetryAt;
  private int frame,matched,streak;
@@ -94,6 +94,15 @@ final class DailyLane {
    go(LIST);
   }
   if(++tries>24){task.stop(who+"未识别："+names[state]+"，请检查弹窗或皮肤");return;}
+  // Never fall through a visible bag to the sign or the receipt below it.
+  // Their distinct targets cannot share two-frame confirmation.
+  if(state==RESULT&&v.fortuneBagVisible()){
+   Point bag=v.fortuneBagContinue();
+   if(!fortuneBagDismissed&&ready(Event.FORTUNE,now,bag)&&lane.tap("关闭累计签到福袋",bag.x,bag.y)){
+    fortuneBagDismissed=true;tries=0;
+   }
+   return;
+  }
   if(state==CLAIM||state==RESULT){
    Point right=v.rightmostSixStar();
    if(right!=null){

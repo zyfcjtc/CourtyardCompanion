@@ -28,9 +28,11 @@ final class ResultRows {
   report=r;run=r.journal;
   unknown=live?new Cell("待确认",Tone.WAIT):new Cell("待核对",Tone.CHECK);
   if(!r.detailed())return;
+  if(run.renewal()){realm(live);return;}
   if(r.login)add("自动登录",i->done("已进庭院"));
   if(any(NAMES))add("角色昵称",i->r.has(i,NAMES)?done("已核对"):unknown);
   if(run.mode!=2)add("庭院事务",i->r.has(i,YARD_REWARD)?done("已领奖"):r.has(i,YARD_EMPTY)?quiet("无待办"):unknown);
+  if(run.mode!=2)realm(live);
   if(run.total>0){
    add("参战分工",i->!r.participates(i)?OUT:quiet(r.kind==Battle.BOTH?"各自单刷":r.kind==Battle.SOLO?"单刷":i==r.leader?"队长":"队员"));
    if(any(TEAM_SELECTED))add("队伍预设",i->!r.participates(i)?OUT:r.has(i,TEAM_SELECTED)?done("已选队"):quiet("未记录"));
@@ -42,8 +44,32 @@ final class ResultRows {
   if(run.needsBonus())add("御魂加成",i->!r.participates(i)?OUT:r.has(i,BONUS_OFF)?done("确认已关"):unknown);
   if(run.hanaRequested())add("花合战",i->!run.hanaConfirmed(i)?unknown:
     run.chestOpened(i)?done("100/100\n宝箱已开"):new Cell(run.hanaProgress(i)==100?"100/100\n宝箱待核对":run.hanaResult(i),Tone.CHECK));
-  if(run.mode!=2)add("返回庭院",i->run.homeConfirmed()?done("已返回"):unknown);
+  if(run.mode!=2)add("返回庭院",i->report.homeVerified()?done("已返回"):unknown);
   if(run.closeRequested())add("关闭游戏",i->r.closed(i)?done("已关闭"):run.status==RunJournal.Status.PARTIAL?quiet("已保留"):unknown);
+ }
+ private Cell receipt(String result,boolean changed){
+  if(result==null)return run.renewal()?unknown:quiet("未记录");
+  return changed?done(result):quiet(result);
+ }
+ private void foster(){
+  add("式神寄养",i->receipt(report.fosterResult(i),report.has(i,FOSTER_SET)));
+ }
+ private void realm(boolean live){
+  // Ordinary plans may have no realm rule for one side. Missing evidence is
+  // not a skip, nor does it confirm a reminder was scheduled.
+  if(run.checksCard()||any(CARD_ACTIVE)||any(CARD_SET)||any(CARD_SKIP))
+   add("结界卡",i->receipt(report.cardResult(i),report.has(i,CARD_SET)));
+  // Show reminders in execution order. Keep the existing order for daily reports.
+  if(run.checksFoster())foster();
+  if(run.checksGrowth()||any(GROW_FILLED)||any(GROW_REPLACED)||any(GROW_SKIP))
+   add("结界育成",i->receipt(report.growthResult(i),report.has(i,GROW_FILLED)||report.has(i,GROW_REPLACED)));
+  if(!run.renewal()&&(any(FOSTER_ACTIVE)||any(FOSTER_SET)||any(FOSTER_SKIP)))foster();
+  if(report.realmIssue(0)!=null||report.realmIssue(1)!=null)
+   add("结界处理",i->{
+    String issue=report.realmIssue(i);
+    return issue==null?quiet("未记录"):new Cell(issue+"\n"+report.realmOutcome(i,live),Tone.CHECK);
+   });
+  if(any(NOTIFY_FAILED))add("到期提醒",i->report.has(i,NOTIFY_FAILED)?new Cell("设置失败",Tone.CHECK):quiet("未记录"));
  }
  // A read-only preview for an empty or pre-upgrade history. No RunHistory or launch token.
  static RunReport example(){

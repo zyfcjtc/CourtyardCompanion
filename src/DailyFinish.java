@@ -99,10 +99,16 @@ final class DailyFinish {
  int progress(int id){return sides[id].progress;}
  boolean chestOpened(int id){return sides[id].opened;}
  boolean hanaComplete(){return !hana||sides[0].opened&&(dailyMask==1||sides[1].opened);}
+ // A stable sub-100 score settles the read, not the achievement. At 100 we
+ // still need the open lid; an unreadable or conflicting score cannot retire a game.
+ private boolean hanaRead(int id){
+  return chestOpened(id)||progress(id)>=0&&progress(id)<100;
+ }
+ boolean hanaRead(){return !hana||hanaRead(0)&&(dailyMask==1||hanaRead(1));}
  boolean ready(long now){return !bonusPending()&&sides[0].ready(now)&&(dailyMask==1||sides[1].ready(now));}
  boolean authorized(long now){return consumed&&ready(now);}
  boolean authorize(long now,boolean verified){
-  if(consumed||!closeGames||!verified||!hanaComplete()||!ready(now)
+  if(consumed||!closeGames||!verified||!hanaRead()||!ready(now)
      ||!matches(generation,serial,service,user0,display0,user1,display1))return false;
   consumed=true;
   return true;

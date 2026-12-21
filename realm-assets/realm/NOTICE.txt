@@ -1,0 +1,19 @@
+Courtyard Companion — APK-only realm recognition resources
+
+The PNG templates and their matching metadata originate from the GPLv3 project
+nearaura/OnmyojiAutoScript by runhey and contributors.
+https://github.com/nearaura/OnmyojiAutoScript/tree/a9732b93bc643705496fec3d7fbc354e5c6f8bc4
+Column 4 of templates.txt records the original file paths. The license text is
+provided in OAS-LICENSE.txt.
+
+Changes by Courtyard Companion contributors, 2026-12-20
+- Selected the included control crops, renamed them by recognition key and
+  recorded the search regions and thresholds in templates.txt.
+- Adjusted bounds for button alignment and card rows, narrowed category filter
+  search area, and raised minimum similarity thresholds.
+- Included the six nursery empty-slot crops and the R, SR, SSR, SP, UR and
+  material filter button crops for the corresponding category selectors.
+- Removed Adobe XMP metadata from RS_LEVEL_MAX without changing pixel data.
+
+All game artwork and marks remain the property of their respective owners.
+The project's license grants no additional rights in that material.

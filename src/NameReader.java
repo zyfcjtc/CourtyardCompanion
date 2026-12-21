@@ -93,6 +93,9 @@ final class NameReader implements AutoCloseable {
   if(!"目标".equals(recognize(rgb,x-60,639,59,36)))return null;
   return recognize(rgb,x,639,224,36);
  }
+ String readBox(Mat rgb,int x,int y,int w,int h)throws OrtException{
+  return recognize(rgb,x,y,w,h);
+ }
  private String recognize(Mat rgb,int x,int y,int w,int h)throws OrtException{
   int width=(w*HEIGHT+h-1)/h;
   if(x<0||y<0||x+w>rgb.cols()||y+h>rgb.rows()||width>WIDTH||width<=0)return null;

@@ -6,6 +6,7 @@ import re
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import assets
+import verify_realm
 
 ROOT = assets.ROOT
 ICON = "res/drawable-nodpi/courtyard_bunny.png"
@@ -13,6 +14,11 @@ ICON_SHA256 = "b4d5c363f3b01680861229f2f912ec18f1ff035d7e3661290285daddc817a512"
 WRAPPER = "gradle/wrapper/gradle-wrapper.jar"
 WRAPPER_SHA256 = "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046"
 FILES = (
+    "src/RealmOptions.java", "src/RealmDue.java", "src/RealmReminders.java",
+    "src/RealmVision.java", "src/RealmEngine.java", "src/RealmFlow.java",
+    "tests/RealmDueTest.java", "tests/RealmOptionsTest.java", "tests/RealmEngineTest.java",
+    "tests/RealmVisionReplay.java", "tests/replay_realm.py", "tests/RealmFlowRegression.java",
+    "tests/check_realm.py", "scripts/verify_realm.py",
     "CONTRIBUTING.md", "SECURITY.md", "docs/contributing-assets.md",
     ".github/workflows/pr.yml", ".github/pull_request_template.md",
     ".github/ISSUE_TEMPLATE/bug.md", ".github/ISSUE_TEMPLATE/feature.md",
@@ -114,6 +120,13 @@ def read_pinned(label, digest):
     return data
 
 
+def realm_snapshot(root):
+    try:
+        return verify_realm.collect(root)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"结界素材校验失败 {exc}") from exc
+
+
 def export(with_assets=True):
     files = {name: read_source(ROOT / name) for name in FILES}
     # The only non-text source files are pinned separately from game assets.
@@ -128,6 +141,12 @@ def export(with_assets=True):
             if label.endswith(".txt") and data != read_source(assets.ASSETS / label):
                 raise SystemExit(f"导出过程中素材内容发生变化 {label}")
             files["assets/" + label] = data
+        realm = realm_snapshot(ROOT)
+        files["scripts/realm.sha256"] = read_source(ROOT / "scripts/realm.sha256")
+        for label, data in realm.items():
+            if label.endswith(".txt") and data != read_source(ROOT / label):
+                raise SystemExit(f"导出过程中结界素材发生变化 {label}")
+            files[label] = data
     dist = ROOT / "dist"
     if dist.is_symlink():
         raise SystemExit("请勿为 dist 使用符号链接")

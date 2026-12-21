@@ -55,7 +55,12 @@ final class Tasks {
  Battle.Gate gate;
  int frameToken,frameId;
  long sampled;
- static final int PREP=5,FINISH=6,HANA=7,SHUTDOWN=8,IDENTIFY=9;
+ static final int PREP=5,FINISH=6,HANA=7,SHUTDOWN=8,IDENTIFY=9,REALM=10;
+ volatile RealmFlow realm;
+ volatile boolean realmRecovering;
+ private final int[] realmUsers=new int[2];
+ private RealmDue renewal;
+ private boolean renewedHome;
  private volatile DailyFinish finish;
  private volatile RunHistory history;
  private String finalSummary;
@@ -79,10 +84,10 @@ final class Tasks {
  }
  boolean controls(int i){
   if(i<0||i>=2)return false;
-  if(phase==DAILY||phase==HANA||phase==SHUTDOWN)return (dailyMask&(1<<i))!=0;
+  if(phase==DAILY||phase==REALM||phase==HANA||phase==SHUTDOWN)return (dailyMask&(1<<i))!=0;
   return plan!=null&&plan.uses(i);
  }
- private boolean yardsVerified(){return lanes[0].verified()&&(dailyMask==1||lanes[1].verified());}
+ private boolean yardsVerified(){return renewal!=null?renewedHome:lanes[0].verified()&&(dailyMask==1||lanes[1].verified());}
  String summary="";
  final Lane[] lanes={new Lane(0),new Lane(1)};
  static final int DAILY=1,ROOM=2,FIGHT=3;
@@ -95,6 +100,11 @@ final class Tasks {
   if(!reviewed.consume(this))return;
   steps=reviewed.steps;dailyMask=reviewed.dailyMask;
   RunPlan p=config=reviewed.plan;
+  renewal=reviewed.renewal;renewedHome=false;
+  if(renewal!=null){
+   if(!renewal.authorizes(p)||dailyMask!=p.dailyMask())return;
+   plan=null;pair=null;begin(1,1,false,true,0);return;
+  }
   if(p==null||p.dailyOnly()){plan=null;pair=null;begin(1,1,reviewed.hana,reviewed.closeGames,0);return;}
   plan=p.battle;pair=plan.autoTeam()?new Pairing(this,p):null;
   begin(p.daily?0:2,reviewed.rounds,reviewed.hana,reviewed.closeGames,reviewed.minutes);
@@ -102,6 +112,8 @@ final class Tasks {
  private void begin(int selected,int runs,boolean hana,boolean close,int minutes){
   int token=++generation;
   final RunHistory run=new RunHistory(a,token,RunReport.start(
+    renewal!=null?RunJournal.renew(System.currentTimeMillis(),dailyMask,renewal.side,renewal.foster,
+        config.realm.side(renewal.side).jobMask()):
     RunJournal.start(System.currentTimeMillis(),selected,selected==1?0:plan.level,selected==1?0:runs,selected<2&&hana,selected<2&&close,dailyMask),
     selected==1?null:plan,steps!=null&&steps.login),System::nanoTime);
   history=run;
@@ -113,7 +125,7 @@ final class Tasks {
   mode=selected;total=selected==1?0:runs;round=results=0;
   timer=new BattleLimit(minutes);beganAt=SystemClock.elapsedRealtime();
   battleService=a.bridge;battleQueue=a.queue;
-  for(int i=0;i<2;i++)battleScreens[i]=a.slots[i].id;
+  for(int i=0;i<2;i++){battleScreens[i]=a.slots[i].id;realmUsers[i]=a.slots[i].user;}
   timedOut=automaticPrep=false;hanaSides=0;
   manual=true;phase=0;running=true;
   a.work.execute(()->{
@@ -136,6 +148,9 @@ final class Tasks {
      phase=IDENTIFY;generationFrame++;manual=false;
      a.note("核对两个庭院左上角的昵称");watchdog(token);return;
     }
+    if(renewal!=null){
+     startRealm(SystemClock.elapsedRealtime());watchdog(token);return;
+    }
     if(selected==2){prepare();watchdog(token);return;}
     phase=DAILY;
     generationFrame++;manual=false;
@@ -147,7 +162,7 @@ final class Tasks {
  void watchdog(int token){
   long start=SystemClock.elapsedRealtime();
   if(phase==DAILY)stage(start,100000,140000);
-  else if(phase!=PREP)deadline=start+30000;
+  else if(phase!=PREP&&phase!=REALM)deadline=start+30000;
   a.ui.postDelayed(new Runnable(){public void run(){
    if(checkDeadline(token))a.ui.postDelayed(this,1000);
   }},1000);
@@ -163,12 +178,17 @@ final class Tasks {
    stop("邀请持续遮挡，未接受 · "+progress());return false;
   }
   if(now<=deadline)return true;
+  // The watchdog only retires the in-flight frame. All recovery gestures and
+  // observations stay on the recognition worker, within one bounded window.
+  if(phase==REALM&&!realmRecovering&&requestRealmRecovery(realm,now))return true;
   if(phase!=PREP)stop("超时，已停止 · "+progress());
   else if(prep==null||prep.automatic)stop("备战识别超时，请检查游戏画面");
   else pausePrep("备战已暂停，请检查游戏画面");
   return running;
  }
  String progress(){
+  RealmFlow flow=realm;
+  if(phase==REALM&&flow!=null)return flow.progress();
   if(phase==IDENTIFY)return "无法确认两个庭院的昵称，请从双号庭院开始";
   DailyFinish end=finish;
   if(phase==HANA){
@@ -180,7 +200,7 @@ final class Tasks {
     }
     return "花合战领奖或返回庭院待核对，保留游戏";
    }
-   return "日常收尾，尚未确认返回庭院";
+   return (renewal!=null?renewal.title():"日常收尾")+"，尚未确认返回庭院";
   }
   if(phase==SHUTDOWN)return "正在关闭游戏";
   if(phase==FIGHT)return "第 "+(round+1)+" 轮"+(results>round?"等待返回副本":"等待战斗结算")+" · 已确认 "+results+" / "+total+" 轮";
@@ -217,7 +237,11 @@ final class Tasks {
  void stop(String msg){end(msg,RunJournal.Status.FAILED);}
  void cancel(String msg){end(msg,RunJournal.Status.STOPPED);}
  void finishShutdown(String msg,int closedMask){
-  end(msg,dailyMask!=0&&closedMask==dailyMask?RunJournal.Status.CLOSED:RunJournal.Status.CLOSE_UNCLEAR,closedMask);
+  boolean all=dailyMask!=0&&closedMask==dailyMask;
+  RunJournal.Status result=hanaPending()
+    ?(all?RunJournal.Status.PARTIAL_CLOSED:RunJournal.Status.PARTIAL_CLOSE_UNCLEAR)
+    :(all?RunJournal.Status.CLOSED:RunJournal.Status.CLOSE_UNCLEAR);
+  end(msg,result,closedMask);
  }
  private void complete(String msg){end(msg,RunJournal.Status.COMPLETE);}
  private void end(String msg,RunJournal.Status status){end(msg,status,0);}
@@ -226,8 +250,17 @@ final class Tasks {
   if(status==RunJournal.Status.STOPPED||status==RunJournal.Status.FAILED)msg+=bonusLeftOn();
   int stopped=++generation;
   RunHistory run=history;
-  if(run!=null&&run.token==stopped-1)run.finish(a,status,closedMask);
+  RealmFlow visit=phase==REALM?realm:null;
+  if(run!=null&&run.token==stopped-1){
+   if(visit==null)run.finish(a,status,closedMask);
+   else run.finish(a,status,closedMask,visit.failureSide(),visit.failureFact());
+  }
   generationFrame++;running=false;allowMember=false;manual=false;finish=null;
+  if(visit!=null){
+   if(status==RunJournal.Status.FAILED)a.work.execute(()->visit.announce(false));
+   else if(status==RunJournal.Status.COMPLETE&&visit.recovered())a.work.execute(()->visit.announce(true));
+  }
+  releaseRealm();
   a.taskEnded(msg,status);
   a.frames.releaseIfIdle();
  }
@@ -307,6 +340,7 @@ final class Tasks {
  }
  boolean needs(int i,long now){
   if(!running||manual||phase==SHUTDOWN||!controls(i)||a.slots[i].id<0)return false;
+  if(phase==REALM){RealmFlow flow=realm;return flow!=null&&flow.needs(i,now);}
   if(phase==PREP){Preparation p=prep;return p!=null&&p.readyForFrame(i,now);}
   Lane lane=lanes[i];
   return now>=lane.after&&(phase!=DAILY||!lane.daily.done());
@@ -325,10 +359,16 @@ final class Tasks {
     }
     return;
    }
+   if(phase==REALM){RealmFlow flow=realm;if(flow!=null)flow.step(side,now);return;}
    if(phase==PREP)prep.handle(side,now);
    else lanes[side].step(now);
   }catch(Throwable e){
    Log.e(Main.TAG,"task",e);
+   if(token==generation&&phase==REALM&&realm!=null&&e instanceof Exception){
+    RealmFlow flow=realm;
+    if(flow!=null&&version==generationFrame)flow.recognitionFailed(now);
+    return;
+   }
    String reason=e.getMessage();
    if(token==generation)stop("识别异常，已停止 · "+(reason==null||reason.isEmpty()?e.getClass().getSimpleName():reason));
   }
@@ -348,7 +388,64 @@ final class Tasks {
   if(!yardsVerified()||!checkpoint(RunJournal.Event.YARD,0))return;
   if(!fresh()){stop("庭院事务已核对，画面已过期，未继续执行");return;}
   summary="本体"+lanes[0].daily.summary()+(dailyMask==3?" · 分身"+lanes[1].daily.summary():"")+"  ";
-  if(mode==1)completeDaily("日常已完成 · "+summary.trim(),now);
+  if(config!=null&&config.realm.enabled()){startRealm(now);return;}
+  afterRealm(now);
+ }
+ boolean realmCurrent(){
+  if(!a.canAutomate()||phase!=REALM||!running||manual||a.bot!=this||!a.active||a.testing||a.opening||
+     a.bridge!=battleService||a.queue!=battleQueue||a.auto.busy()||a.login.busy()||
+     realmRecovering&&SystemClock.elapsedRealtime()>deadline)return false;
+  for(int i=0;i<2;i++)if((dailyMask&(1<<i))!=0&&
+     (a.slots[i].id!=battleScreens[i]||a.slots[i].user!=realmUsers[i]))return false;
+  return true;
+ }
+ synchronized boolean requestRealmRecovery(RealmFlow flow,long now){
+  if(!running||manual||phase!=REALM||flow==null||realm!=flow||renewal!=null)return false;
+  if(!realmRecovering){
+   stage(now,22000,22000);
+   generationFrame++;
+   realmRecovering=true;
+  }
+  return now<=deadline;
+ }
+ private void startRealm(long now){
+  try{
+   int token=generation;
+   RealmFlow next=new RealmFlow(this,dailyMask,renewal,now);
+   synchronized(this){
+    if(!running||token!=generation){next.close();return;}
+    realmRecovering=false;realm=next;stage(now,45000,900000);
+    phase=REALM;generationFrame++;manual=false;
+   }
+   a.note(renewal!=null?renewal.title()+" · 核对角色":"结界管理 · 核对角色");
+  }catch(Exception e){stop("结界识别初始化失败，未继续执行");}
+ }
+ private synchronized void releaseRealm(){
+  RealmFlow old=realm;realm=null;
+  if(old!=null)a.work.execute(old::close);
+ }
+ void realmFinished(long now){
+  RealmFlow completed=realm;
+  if(phase!=REALM||!fresh()||completed==null)return;
+  boolean isolated=realmRecovering;
+  if(isolated&&(!completed.recovered()||renewal!=null||!realmCurrent()||SystemClock.elapsedRealtime()>deadline)){
+   stop("结界异常后未确认安全返回，已停止");return;
+  }
+  if(renewal!=null){
+   RunHistory run=history;
+   if(run==null||!run.renewalReady()){stop("结界任务结果不完整，请核对游戏画面");return;}
+   if(!checkpoint(RunJournal.Event.YARD,0))return;
+   renewedHome=true;
+  }
+  if(!fresh()){if(realm==completed)stop("结界已检查，画面已过期，未继续执行");return;}
+  afterRealm(now);
+  synchronized(this){
+   if(realm==completed&&phase!=REALM)releaseRealm();
+   if(isolated&&phase!=REALM)a.work.execute(()->completed.announce(true));
+  }
+ }
+ private void afterRealm(long now){
+  if(mode==1)completeDaily(renewal!=null?renewal.title()+"结束":"日常已完成 · "+summary.trim(),now);
   else prepare();
  }
  private void completeDaily(String message,long now){
@@ -363,24 +460,26 @@ final class Tasks {
   allowMember=false;generationFrame++;stage(now,65000,125000);
   for(Lane lane:lanes){lane.after=now+350;lane.taps=0;lane.repeated="";}
   phase=HANA;
-  a.note(end.bonusPending()?"日常收尾 · 将关闭参战账号的御魂计时加成":
+  a.note(renewal!=null?renewal.title()+" · 正在确认已返回庭院":end.bonusPending()?"日常收尾 · 将关闭参战账号的御魂计时加成":
     end.hana?"日常收尾 · 正在检查每日红包和花合战":"日常收尾 · 正在确认已返回庭院");
  }
  private void finishAtYard(DailyFinish end){
   if(!fresh())return;
   if(!current(end)){stop("实例状态已变化，未关闭游戏");return;}
-  if(!end.hanaComplete()){
+  boolean partial=!end.hanaComplete();
+  if(partial&&(!end.closeGames||!end.hanaRead())){
    end("花合战未完成 · 已回庭院，保留游戏。请查看任务结果",RunJournal.Status.PARTIAL);
    return;
   }
-  String message=finalSummary+(end.bonusMask!=0?" · 御魂计时加成已关闭":"")+(end.hana?" · 花合战 100 点宝箱已开启":"")+" · 已回庭院";
+  String message=(partial?"花合战未满 100 点，已记录进度":finalSummary)
+    +(end.bonusMask!=0?" · 御魂计时加成已关闭":"")+(end.hana&&!partial?" · 花合战 100 点宝箱已开启":"")+" · 已回庭院";
   if(!end.closeGames){complete(message);return;}
   boolean verified=yardsVerified();
   if(!end.authorize(SystemClock.elapsedRealtime(),verified)){
    stop(message+" · "+(verified?"画面已过期":"日常奖励待核对")+"，未关闭游戏");return;
   }
   phase=SHUTDOWN;generationFrame++;
-  a.note("日常已完成，正在关闭游戏");
+  a.note(partial?"已记录花合战进度，正在关闭游戏":renewal!=null?renewal.title()+"结束，正在关闭游戏":"日常已完成，正在关闭游戏");
   a.ui.post(()->a.finishGames(this,end,message));
  }
  class Lane{

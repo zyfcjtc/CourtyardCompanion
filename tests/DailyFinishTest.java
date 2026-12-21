@@ -134,6 +134,25 @@ final class DailyFinishTest {
   twice(d,0,YARD,4200,WAIT);twice(d,1,YARD,4200,COMPLETE);
   check(d.ready(4650)&&!d.authorize(4650,true),"no shutdown on partial result");
  }
+ static void partialScore(){
+  for(boolean close:new boolean[]{false,true})for(int score:new int[]{-1,0,45,99,100}){
+   DailyFinish d=start(true,close);
+   for(int side=0;side<2;side++){
+    twice(d,side,ENTRY,100,ENTER);
+    int points=side==0?45:score;
+    int frames=points<0||points==100?6:3;
+    for(int k=0;k<frames;k++)
+     check(d.observe(side,CLEAR,1600+200*k,points,false)==(k==frames-1?BACK:WAIT),"wait for stable partial score");
+   }
+   twice(d,0,YARD,4000,WAIT);
+   check(!d.authorize(4500,true),"partial still needs both yards");
+   twice(d,1,YARD,4200,COMPLETE);
+   check(!d.authorize(4700,false)&&!d.hanaComplete(),"partial progress does not complete Hana");
+   boolean allowed=close&&score>=0&&score<100;
+   check(d.authorize(4700,true)==allowed&&!d.authorize(4750,true),"partial close decision "+score+" opt-in="+close);
+   check(!d.authorized(6400),"shutdown proof expires");
+  }
+ }
  static void ownerOnly(){
   DailyFinish d=new DailyFinish(true,true,1,3,12,BINDER,0,105,-1,-1,1);
   check(d.dailyMask==1&&d.matches(3,12,BINDER,0,105,-1,-1),"owner without a profile");
@@ -163,7 +182,7 @@ final class DailyFinishTest {
   twice(d,0,ENTRY,100,ENTER);
   for(int k=0;k<3;k++)check(d.observe(0,CLEAR,1500+k*300,55,false)==(k==2?BACK:WAIT),"owner partial");
   twice(d,0,YARD,3000,COMPLETE);
-  check(d.progress(0)==55&&!d.hanaComplete()&&!d.authorize(3500,true),"single partial keeps game");
+  check(d.progress(0)==55&&!d.hanaComplete()&&d.authorize(3500,true),"known single progress permits requested shutdown");
 
   d=new DailyFinish(false,false,0,3,12,BINDER,0,105,900,106,1);
   twice(d,0,YARD,100,COMPLETE);
@@ -272,7 +291,7 @@ final class DailyFinishTest {
   noResourceReplay();
   dailyMail();
   ownerOnly();
-  blockedChest();
+  blockedChest();partialScore();
   bonus();
   DailyFinish d=start(true,true);
   check(d.matches(3,12,BINDER,0,105,900,106),"current session");

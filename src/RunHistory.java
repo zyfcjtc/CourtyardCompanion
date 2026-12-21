@@ -43,6 +43,7 @@ final class RunHistory {
   if(end!=null)return false;
   failed=!save(this,current);return !failed&&end==null;
  }
+ boolean renewalReady(){return !failed&&latest==this&&end==null&&current.renewalReady();}
  boolean limitReached(int actual){return advance(RunJournal.Event.LIMIT,actual);}
  boolean advance(RunJournal.Event event,int n){
   if(end!=null||failed||latest!=this)return false;
@@ -69,14 +70,25 @@ final class RunHistory {
   return end==null;
  }
  // Stops can come from the UI during a disk write. Queue the terminal write after it.
- void finish(Main a,RunJournal.Status status){finish(a,status,status==RunJournal.Status.CLOSED?current.journal.dailyMask():0);}
- synchronized void finish(Main a,RunJournal.Status status,int mask){
+ void finish(Main a,RunJournal.Status status){finish(a,status,status.closed()?current.journal.dailyMask():0);}
+ void finish(Main a,RunJournal.Status status,int mask){
+  finish(a,status,mask,-1,null);
+ }
+ // A watchdog may expire without another camera frame. Attach the failure on
+ // the worker in the same terminal write, never from the UI thread.
+ synchronized void finish(Main a,RunJournal.Status status,int mask,int side,RunReport.Fact issue){
   if(end!=null)return;
   stopMs=elapsed();closedMask=mask;
   end=status;
   a.work.execute(()->{
    if(latest!=this)return;
-   if(!save(this,terminal(current,status))&&latest==this){
+   RunReport last=current;
+   if(issue!=null&&last.includes(side)&&(status==RunJournal.Status.FAILED||
+      status==RunJournal.Status.STOPPED&&last.has(side,RunReport.Fact.REALM_RESUMED))){
+    last=last.realmStopped(side,issue);
+    current=last;
+   }
+   if(!save(this,terminal(last,status))&&latest==this){
     failed=true;a.note("任务结果保存失败，请核对游戏内进度");
    }
   });

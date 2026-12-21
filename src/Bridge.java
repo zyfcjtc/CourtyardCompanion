@@ -63,6 +63,21 @@ public class Bridge extends Binder implements DailyGameStop.Session {
   if(current()!=owner)throw new IOException("主用户已切换，请重新检测");
   return result.toString();
  }
+ // Probe before a notification-initiated login. Only an explicit negative result
+ // allows opening a game that this task will later close.
+ static final int GAME_ABSENT=15;
+ // Reuse op 2's mode field. An older service accepts only 1 and rejects a renewal.
+ private static final int NORMAL=1,RENEWAL=2;
+ static int launchMode(boolean renewal){return renewal?RENEWAL:NORMAL;}
+ private boolean stopped(int user)throws Exception{return "20 (NONEXISTENT)".equals(gameState(user));}
+ String absent(int i,int user)throws Exception{
+  if(i<0||i>1||user<0)return "unknown";
+  int owner=current();
+  if((i==0)!=(user==owner))return "unknown";
+  for(int id:profiles(owner))if(id==user)
+   return stopped(user)&&owner==current()?"absent":"unknown";
+  return "unknown";
+ }
  String gameState(int user)throws Exception{
   String list=run("/system/bin/cmd","package","list","packages","-U","--user",String.valueOf(user),Instances.GAME);
   Matcher m=Pattern.compile("(?m)^package:"+Pattern.quote(Instances.GAME)+"\\s+uid:(\\d+)\\s*$").matcher(list);
@@ -73,14 +88,20 @@ public class Bridge extends Binder implements DailyGameStop.Session {
   String state=gameState(user);
   return state.equals("2")||state.startsWith("2 (TOP)");
  }
- String launch(int i,boolean game,int user)throws Exception{
+ String launch(int i,int mode,int user)throws Exception{
+  // A picker retry must earn a new launch record before this run can close it.
+  if(mode==RENEWAL&&launched[i]==user)launched[i]=-1;
   int owner=current();
   boolean allowed=false;
   for(int id:profiles(owner))if(id==user&&(i==0)==(user==owner))allowed=true;
-  if(!game||!allowed||i!=0&&component(owner)==null)throw new IOException("实例已变更，请重新检测");
+  if((mode!=NORMAL&&mode!=RENEWAL)||!allowed||i!=0&&component(owner)==null)throw new IOException("实例已变更，请重新检测");
   String activity=component(user);
   if(activity==null)throw new IOException("未检测到唯一游戏入口");
   String d=""+targetScreen(i);
+  // The other display's picker can take a minute. Probe again after resolving
+  // this display and launcher, including retries of an interrupted picker.
+  if(mode==RENEWAL&&(i>1||owner!=current()||!stopped(user)))
+   throw new IOException("无法确认游戏已关闭，未启动结界任务");
   run("/system/bin/cmd","activity","start-activity","--user",String.valueOf(user),"--display",d,"-f","0x18000000",
     "-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",activity);
   launched[i]=user;
@@ -98,13 +119,15 @@ public class Bridge extends Binder implements DailyGameStop.Session {
  }
  protected synchronized boolean onTransact(int op,Parcel in,Parcel out,int flags)throws RemoteException{
   if(op==16777115){for(int i=0;i<screens.length;i++)release(i);System.exit(0);}
-  if(op<1||op>PanelLease.RESET&&op!=DailyFinish.STOP_OWNER)return super.onTransact(op,in,out,flags);
+  if(op<1||op>PanelLease.RESET&&op!=DailyFinish.STOP_OWNER&&op!=GAME_ABSENT)return super.onTransact(op,in,out,flags);
   long ident=Binder.clearCallingIdentity();
   try{
    int i=in.readInt();
    if(i<0||i>=screens.length)throw new IllegalArgumentException("无效实例");
    String result="";
-   if(op==DailyFinish.STOP_OWNER){
+   if(op==GAME_ABSENT){
+    result=in.dataAvail()==4&&screens[i]==null?absent(i,in.readInt()):"unknown";
+   }else if(op==DailyFinish.STOP_OWNER){
     result=i==0&&in.dataAvail()==8?String.valueOf(DailyGameStop.stopOwner(this,launched,
       in.readInt(),in.readInt(),Bridge::run)):"0";
    }else if(op>=PanelLease.BEGIN){
@@ -124,7 +147,7 @@ public class Bridge extends Binder implements DailyGameStop.Session {
    }else if(op==7){
     if(in.dataAvail()==0)result=screens[i]!=null&&launched[i]>=0&&gameVisible(launched[i])?"1":"0";
     else if(in.dataAvail()==8&&in.readInt()==targetScreen(i)&&launched[i]>=0&&in.readInt()==launched[i])
-     result="20 (NONEXISTENT)".equals(gameState(launched[i]))?"absent":"unknown";
+     result=stopped(launched[i])?"absent":"unknown";
     else throw new IOException("启动实例已变化");
    }
    else if(op==6)result=inventory();
@@ -132,7 +155,7 @@ public class Bridge extends Binder implements DailyGameStop.Session {
     if(screens[i]!=null)throw new IllegalStateException("实例正在运行");
     Surface s=Surface.CREATOR.createFromParcel(in);
     try{result=""+create(i,s);}finally{s.release();}
-   }else if(op==2)result=launch(i,in.readInt()==1,in.readInt());
+   }else if(op==2)result=launch(i,in.readInt(),in.readInt());
    else if(op==3||op==5){
     int d=targetScreen(i);
     int x=in.readInt(),y=in.readInt();

@@ -23,7 +23,10 @@
 
 ## 识图素材
 
-部分裁片和匹配区域来自 [OnmyojiAutoScript](https://github.com/nearaura/OnmyojiAutoScript/tree/a9732b93bc643705496fec3d7fbc354e5c6f8bc4)。该项目采用 [GNU GPL 第 3 版](https://github.com/nearaura/OnmyojiAutoScript/blob/a9732b93bc643705496fec3d7fbc354e5c6f8bc4/LICENSE)。随附模板的原路径见 `assets/templates.txt`，来源与许可见 `assets/NOTICE.txt` 和 `assets/OAS-LICENSE.txt`。游戏名称、商标及画面归各自权利人所有。
+部分裁片和匹配区域来自 [OnmyojiAutoScript](https://github.com/nearaura/OnmyojiAutoScript/tree/a9732b93bc643705496fec3d7fbc354e5c6f8bc4)。该项目采用 [GNU GPL 第 3 版](https://github.com/nearaura/OnmyojiAutoScript/blob/a9732b93bc643705496fec3d7fbc354e5c6f8bc4/LICENSE)。游戏名称、商标及画面归各自权利人所有。
+
+- 常规识图的 71 张 PNG 中有 69 张来自该项目。详见[模板清单](../assets/templates.txt)、[来源及改动](../assets/NOTICE.txt)和[许可](../assets/OAS-LICENSE.txt)。
+- 结界识图的 105 张模板和匹配数据来自同一项目。详见[模板清单](../realm-assets/realm/templates.txt)、[来源及改动](../realm-assets/realm/NOTICE.txt)和[许可](../realm-assets/realm/OAS-LICENSE.txt)。
 
 ## 上游声明
 

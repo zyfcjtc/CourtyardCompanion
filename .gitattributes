@@ -1,5 +1,7 @@
 # Byte-for-byte verified resources must survive autocrlf checkouts.
 /assets/* -text
+/realm-assets/realm/* -text
+/scripts/realm.sha256 text eol=lf
 /scripts/assets.sha256 text eol=lf
 /gradlew text eol=lf
 /gradlew.bat text eol=crlf

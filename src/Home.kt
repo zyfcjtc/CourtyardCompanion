@@ -53,6 +53,8 @@ internal fun HomeScreen(h: Hub, wide: Boolean, short: Boolean, options: LaunchOp
     val name = route?.name ?: h.taskName()
     val detail = when {
         route == null -> h.detail()
+        route.index(RunSteps.Stage.REALM) >= 0 && route.index(RunSteps.Stage.DAILY) < 0 ->
+            "仅执行该账号已开启的结界任务"
         !route.hasBattle -> "庭院事务一键完成"
         else -> "本次最多 " + route.rounds + " 轮" + if (route.minutes > 0) " · 限时 " + route.minutes + " 分钟" else ""
     }

@@ -229,11 +229,19 @@ final class RunJournalTest {
    check(!seen.hanaComplete()&&seen.hanaProgress(0)==points&&seen.hanaProgress(1)==-1);
    reject(()->seen.finish(CLOSED));
    reject(()->seen.finish(CLOSE_UNCLEAR));
+   if(points>=0&&points<100){
+    RunJournal shut=restore(seen.finish(PARTIAL_CLOSED));
+    check(!shut.successful()&&shut.summary(false).contains("游戏已关闭")&&shut.hanaProgress(0)==points);
+    check(!restore(seen.finish(PARTIAL_CLOSE_UNCLEAR)).successful());
+   }else reject(()->seen.finish(PARTIAL_CLOSED));
    RunJournal partial=restore(seen.finish(PARTIAL));
    check(!partial.successful()&&!partial.summary(false).contains("分身")&&partial.summary(false).contains("已保留游戏"));
    check(RunJournal.decode(partial.encode().replace("PARTIAL","CLOSED"))==null);
   }
+  RunJournal kept=RunJournal.start(now,1,0,0,true,false,1).advance(YARD,0).recordHana(0,45,false,10).advance(HOME,0);
+  reject(()->kept.finish(PARTIAL_CLOSED));reject(()->kept.finish(PARTIAL_CLOSE_UNCLEAR));
   RunJournal claimed=restore(opened(yard,0));
+  reject(()->claimed.advance(HOME,0).finish(PARTIAL_CLOSED));
   check(claimed.hanaComplete()&&claimed.chestOpened(0)&&!claimed.hanaConfirmed(1)&&!claimed.chestOpened(1));
   check(opened(claimed,1)==null&&claimed.advance(HOME,1)==null);
   reject(()->claimed.finish(CLOSED));
@@ -253,9 +261,71 @@ final class RunJournalTest {
    check(restore(run.finish(close?CLOSED:COMPLETE)).successful());
   }
  }
+ static void renewal(long now){
+  for(int bad:new int[]{-1,0,2,4})reject(()->RunJournal.renew(now,bad,0));
+  for(int bad:new int[]{-1,2,32})reject(()->RunJournal.renew(now,3,bad));
+  reject(()->RunJournal.renew(now,1,1));
+  RunJournal daily=restore(RunJournal.start(now,1,0,0,false,true,3));
+  check(!daily.renewal()&&!daily.cardRenewal()&&daily.renewalSide()==-1);
+  reject(()->RunJournal.renew(now,1,1,false));
+  for(int mask:new int[]{1,3})for(int i=0;i<(mask==3?2:1);i++)for(boolean foster:new boolean[]{true,false}){
+   RunJournal j=restore(RunJournal.renew(now,mask,i,foster));
+   check(j.cardRenewal()==!foster);
+   check(RunJournal.renew(now,mask,i).encode().equals(j.encode())==foster);
+   check(j.renewal()&&j.renewalSide()==i&&j.dailyMask()==mask);
+   check(!j.hanaRequested()&&j.closeRequested()&&j.total==0&&!j.needsBonus());
+   check(j.title().equals(Battle.SIDES[i]+(foster?"续寄养":"续挂结界卡")));
+   check(j.advance(HOME,0)==null&&j.advance(ARM,1)==null);
+   check(j.advance(HANA,i)==null&&j.advance(BONUS_OFF,0)==null);
+   RunJournal yard=restore(j.advance(YARD,0));
+   reject(()->yard.finish(CLOSED));
+   RunJournal ready=restore(yard.advance(HOME,0));
+   reject(()->ready.finish(COMPLETE));
+   RunJournal closed=restore(ready.finish(CLOSED));
+   check(closed.successful()&&closed.renewalSide()==i);
+   for(RunJournal stage:new RunJournal[]{j,yard,ready,closed,ready.finish(CLOSE_UNCLEAR),j.finish(FAILED)}){
+    check(stage.cardRenewal()==!foster&&stage.title().equals(j.title()));
+    String text=stage.summary(false)+" "+stage.progress();
+    for(String forbidden:new String[]{"日常","庭院事务","花合战","领奖","结算","轮","副本"})
+     check(!text.contains(forbidden));
+   }
+  }
+  int renew=1<<24,clone=1<<25,single=1<<23,card=1<<26;
+  for(int bad:new int[]{5|clone,5|clone|single|renew,7|renew,1|renew,4|renew,5|card,5|clone|card,
+                        5|clone|single|renew|card,7|renew|card,5|renew|(1<<27)})
+   check(RunJournal.decode("2,1,1,0,0,0,0,0,0,ACTIVE,0,"+bad)==null);
+  check(RunJournal.decode("2,1,0,11,1,0,0,0,0,ACTIVE,0,"+(5|renew))==null);
+ }
+ static void realmCheck(long now){
+  for(boolean foster:new boolean[]{true,false}){
+   int trigger=foster?2:1;
+   for(int invalid:new int[]{-1,0,4,8|trigger,1<<20|trigger,7^trigger})
+    reject(()->RunJournal.renew(now,3,0,foster,invalid));
+   for(int mask:new int[]{1,3})for(int side=0;side<(mask==3?2:1);side++){
+    RunJournal old=restore(RunJournal.renew(now,mask,side,foster));
+    check(old.renewalMask()==trigger&&!old.realmCheck());
+    for(int jobs:new int[]{trigger,3,trigger|4,7}){
+     RunJournal j=restore(RunJournal.renew(now,mask,side,foster,jobs));
+     check(j.renewal()&&j.realmCheck()&&j.dailyMask()==mask&&j.renewalSide()==side);
+     check(j.renewalMask()==jobs&&j.cardRenewal()==!foster&&!old.encode().equals(j.encode()));
+     check(j.title().equals(Battle.SIDES[side]+"结界检查"));
+     check(j.advance(ARM,1)==null&&j.advance(HANA,0)==null&&j.advance(HOME,0)==null);
+     RunJournal ready=j.advance(YARD,0).advance(HOME,0);
+     for(RunJournal stage:new RunJournal[]{j.finish(FAILED),ready.finish(CLOSED),ready.finish(CLOSE_UNCLEAR)}){
+      check(restore(stage).renewalMask()==jobs&&stage.title().equals(j.title()));
+      String text=stage.summary(false);
+      check(!text.contains("日常")&&!text.contains("花合战")&&!text.contains("结算")&&!text.contains("续挂")&&!text.contains("续寄养"));
+     }
+    }
+   }
+  }
+  int renew=1<<24,card=1<<26;
+  for(int flags:new int[]{5|(7<<27),5|renew|(4<<27),5|renew|card|(2<<27),5|renew|(1<<30)})
+   check(RunJournal.decode("2,1,1,0,0,0,0,0,0,ACTIVE,0,"+flags)==null);
+ }
  public static void main(String[] args){
   long now=1700000000123L;
-  cleanup(now);manualWrap(now);otherDungeons(now);ownerDaily(now);
+  cleanup(now);manualWrap(now);otherDungeons(now);ownerDaily(now);renewal(now);realmCheck(now);
   beforeTap(now,LIMIT_BEFORE_TAP);beforeTap(now,WRAP_BEFORE_TAP);
   RunJournal only=RunJournal.start(now,1,0,0);
   check(only.advance(ARM,1)==null);

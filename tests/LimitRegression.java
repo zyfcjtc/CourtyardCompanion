@@ -57,7 +57,13 @@ final class LimitRegression {
    require(input.tappedMask==(p.ownerSolo()?1:3),"only the two-frame yard note may be tapped");
    if(withFortune){
     both(1100,"YARD_PAGE","YARD_COMPLETE_TASKS");
-    both(2800,"FORTUNE","YARD_SUCCESS_CLAIMED");
+    both(2800,"SIGN_BAG","YARD_SUCCESS_CLAIMED");
+    require(input.bags==0&&input.receipts==0,"one frame is insufficient for a bag");
+    both(200,"SIGN_BAG","YARD_SUCCESS_CLAIMED");
+    both(1100,"SIGN_BAG","YARD_SUCCESS_CLAIMED");
+    both(250,"SIGN_BAG","YARD_SUCCESS_CLAIMED");
+    require(input.bags==2&&input.receipts==0,"one bag per account even when it lingers");
+    both(250,"FORTUNE","YARD_SUCCESS_CLAIMED");
     require(input.fortunes==0&&input.receipts==0,"one frame cannot authorize any tap through the fortune");
     both(200,"WAIT");
     both(200,"FORTUNE","YARD_SUCCESS_CLAIMED");
@@ -162,8 +168,9 @@ final class LimitRegression {
   require(a.closes==0&&a.writes.isEmpty(),"close requires both yards");
   view(DailyFinish.View.YARD);expect(HOME,0);
   if(!v.open[1]){
-   ended(PARTIAL);
-   require(a.closes==0&&input.fires==n&&input.claims==2,"partial cannot close or replay");
+   boolean known=v.scores[1]>=0&&v.scores[1]<100;
+   ended(known?PARTIAL_CLOSED:PARTIAL);
+   require(a.closes==(known?1:0)&&input.fires==n&&input.claims==2,"only known scores allow an opted-in close, never replay");
    RunJournal j=a.report.journal;
    require(j.homeConfirmed()&&!j.successful()&&j.chestOpened(0)&&!j.chestOpened(1),"partial is not a success");
    require(j.hanaProgress(1)==v.scores[1]&&a.report.has(1,RunReport.Fact.HANA_REWARD),"record actual points despite reward");
@@ -588,6 +595,192 @@ final class LimitRegression {
   r.expect(HANA,0);r.view(DailyFinish.View.YARD);r.expect(HOME,0);r.ended(CLOSED);
   require(r.input.tappedMask==1&&r.input.claims==1&&r.input.dismissals==2&&r.a.report.has(0,RunReport.Fact.HANA_REWARD),
     "separate owner mail and Hana receipts");
+ }
+ // Exercise the real Tasks and cleanup path with only the screen interpreter isolated.
+ static LimitRegression realmSession(boolean renew,int mask,int side,boolean dungeon,boolean hana){
+  return realmSession(renew,mask,side,dungeon,hana,true);
+ }
+ static LimitRegression realmSession(boolean renew,int mask,int side,boolean dungeon,boolean hana,boolean close){
+  return realmSession(renew,mask,side,dungeon,hana,close,true);
+ }
+ static LimitRegression realmSession(boolean renew,int mask,int side,boolean dungeon,boolean hana,boolean close,boolean foster){
+  LimitRegression r=new LimitRegression();
+  SystemClock.now=0x1_ffff_0000L;
+  if(mask==1)r.a.slots[1].id=r.a.slots[1].user=-1;
+  Battle b=new Battle(0,Battle.LOCAL,11,"");
+  RunPlan base=(renew&&mask==3)||dungeon?new RunPlan("paired","三十轮",b,30,true,true,true,
+     new String[]{"",""},new boolean[2],RunPlan.scope(0,900,"","",b)):
+     RunPlan.dailyOnly("daily","只做日常",mask,RunPlan.dailyScope(0,900,"","",mask));
+  RealmOptions.Rule rule=new RealmOptions.Rule(0,4,true);
+  RealmOptions.Side option=new RealmOptions.Side(rule,rule,RealmOptions.FRIENDS,
+      RealmOptions.N,0,false,false,RealmOptions.N,renew&&side==1,false);
+  RunPlan p=base.withRealm(new RealmOptions(option,mask==3?option:RealmOptions.Side.OFF,true));
+  PlanManager.Approval approval=new PlanManager.Approval(p,renew||hana,!renew&&close);
+  if(renew)approval.renewal=RealmDue.create(p,side,"角色",foster,1,100,500,1).delivered();
+  r.t.launch(approval);
+  r.last=r.a.writes.remove();
+  require(r.last.renewal()==renew&&r.last.total==(dungeon?30:0)&&r.last.dailyMask()==mask&&
+     r.last.hanaRequested()==hana&&r.last.closeRequested()==close,"realm launch honors the notification scope");
+  if(!renew){
+   if(dungeon)r.both(50,"MAIN_SCROLL_CLOSE");
+   require(r.t.phase==Tasks.DAILY,"daily jobs still start at the yard");
+   r.both(100,"MAIN_SCROLL_CLOSE","YARD_NOTE");r.both(100,"MAIN_SCROLL_CLOSE","YARD_NOTE");
+   r.both(1100,"YARD_PAGE","YARD_NO_TASKS");r.both(1100,"MAIN_SCROLL_CLOSE");r.expect(YARD,0);
+  }
+  require(r.t.phase==Tasks.REALM&&r.t.realm!=null&&(r.t.plan!=null)==dungeon&&(r.t.pair!=null)==dungeon&&
+    r.t.controls(0)&&r.t.controls(1)==(mask==3)&&r.a.closes==0,"realm after daily and before battle or cleanup");
+  return r;
+ }
+ static void realmTransition(boolean renew,int mask,int side,boolean foster){
+  LimitRegression r=realmSession(renew,mask,side,false,false,true,foster);
+  if(renew)require(r.last.title().equals(Battle.SIDES[side]+"结界检查"),"a check is not limited to the trigger");
+  RealmFlow flow=r.t.realm;
+  r.frame(side,"SCREEN");
+  require(r.t.observed(side,RunReport.Fact.CARD_ACTIVE)&&r.t.observed(side,RunReport.Fact.FOSTER_SKIP),
+    "the same account may record both timed outcomes regardless of the trigger");
+  if(renew&&side==1)require(r.t.observed(side,RunReport.Fact.GROW_FILLED),"enabled training result");
+  r.t.realmFinished(SystemClock.now);
+  if(renew)r.expect(YARD,0);
+  require(r.t.phase==Tasks.HANA&&r.t.realm==null&&r.a.closes==0,"return still needs fresh home proof");
+  r.view(DailyFinish.View.YARD);r.expect(HOME,0);r.ended(CLOSED);
+  require(flow.alerts.isEmpty(),"no failure alert after a normal realm visit");
+  require(r.a.closes==1&&r.input.tappedMask==(renew?0:mask)&&r.input.fires==0&&r.input.claims==0&&
+     r.a.report.has(side,RunReport.Fact.CARD_ACTIVE)&&r.a.report.has(side,RunReport.Fact.FOSTER_SKIP)&&
+     r.a.report.has(side,RunReport.Fact.GROW_FILLED)==(renew&&side==1),"notification cannot trigger yard, battle or rewards");
+ }
+ // Keep the production watchdog, frame gate, journal and transitions; the
+ // RealmFlow fixture below supplies only the screen interpreter's callbacks.
+ private static RealmFlow expireRealm(LimitRegression r){
+  Tasks t=r.t;
+  RealmFlow flow=t.realm;
+  int frame=t.generationFrame;
+  SystemClock.now=t.deadline+1;r.a.watchdog.run();
+  require(t.running&&t.phase==Tasks.REALM&&t.generationFrame!=frame&&t.realmRecovering,
+    "realm timeout must invalidate old frames and leave one chance to return to the yard");
+  long end=t.deadline;
+  require(end==SystemClock.now+22000&&flow.alerts.isEmpty(),"one bounded recovery window, no early notification");
+  t.accept(0,null,SystemClock.now,t.generation,frame);
+  require(flow.frames==0&&r.a.writes.isEmpty(),"old frame cannot report recovery");
+  SystemClock.now+=100;
+  t.requestRealmRecovery(flow,SystemClock.now);t.advanced(SystemClock.now);
+  require(t.deadline==end,"additional errors cannot renew recovery time");
+  return flow;
+ }
+ static void incompleteCheck(boolean foster){
+  LimitRegression r=realmSession(true,3,1,false,false,true,foster);
+  r.frame(1,"SCREEN");
+  require(r.t.observed(1,RunReport.Fact.CARD_ACTIVE)&&r.t.observed(1,RunReport.Fact.FOSTER_SKIP),"two timer receipts");
+  r.t.realmFinished(SystemClock.now);
+  r.ended(FAILED);
+  require(r.a.closes==0&&r.input.fires==0&&r.input.claims==0&&r.a.report.has(1,RunReport.Fact.CARD_ACTIVE)
+     &&!r.a.report.has(1,RunReport.Fact.GROW_SKIP),"missing growth result cannot close games or resume daily");
+ }
+ static void realmTimeout(boolean renew,boolean foster){
+  LimitRegression r=realmSession(renew,3,1,false,!renew,true,foster);
+  RealmFlow flow=r.t.realm;
+  if(renew)require(!r.t.requestRealmRecovery(flow,SystemClock.now),"renewal never inherits a daily plan");
+  else expireRealm(r);
+  // No more frames arrive. The UI watchdog must terminate the run itself.
+  SystemClock.now=r.t.deadline+1;r.a.watchdog.run();r.ended(FAILED);
+  require(flow.alerts.equals(Collections.singletonList(false))&&r.a.closes==0&&
+     r.input.fires==0&&r.input.claims==0&&r.t.prep==null,"stalled run alerts once without continuing");
+  require(r.a.report.has(flow.failureSide(),flow.failureFact())&&!r.a.report.has(flow.failureSide(),RunReport.Fact.REALM_RESUMED),
+    "terminal record keeps the affected side even if no new frame arrived");
+  require(RunHistory.read(r.a).report.has(flow.failureSide(),flow.failureFact()),
+    "live application must also see the terminal failure without reopening");
+ }
+ static void realmContinue(boolean dungeon){
+  LimitRegression r=realmSession(false,dungeon?3:1,0,dungeon,true);
+  RealmFlow flow=expireRealm(r);
+  r.frame(0,"SCREEN");
+  require(r.t.observed(0,flow.failureFact())&&r.t.observed(0,RunReport.Fact.REALM_RESUMED),
+    "save realm failure and verified return before continuing");
+  flow.atHome=true;
+  r.t.realmFinished(SystemClock.now);
+  require(r.t.realm==null&&flow.alerts.equals(Collections.singletonList(true))&&
+    r.a.writes.isEmpty()&&r.input.fires==0&&r.a.closes==0,"resume without replaying daily or reopening the realm");
+  require(!r.t.requestRealmRecovery(flow,SystemClock.now),"detached realm cannot restart recovery");
+  if(dungeon){
+   // The preparation fixture arms immediately, so ROOM proves preparation ran.
+   require(r.t.prep!=null&&r.t.phase==Tasks.ROOM&&!r.t.timer.started(),"return to normal battle preparation");
+   r.t.cancel("test complete");r.ended(STOPPED);
+  }else{
+   require(r.t.phase==Tasks.HANA&&r.t.prep==null,"daily-only recovery leads to Hana");
+   r.view(DailyFinish.View.SCROLL);r.view(DailyFinish.View.ENTRY);
+   r.view(DailyFinish.View.CLAIM);r.view(DailyFinish.View.REWARD);r.view(DailyFinish.View.CLEAR);
+   r.expect(HANA,0);r.view(DailyFinish.View.YARD);r.expect(HOME,0);r.ended(CLOSED);
+   require(r.a.closes==1&&r.input.claims==1&&r.a.report.has(0,flow.failureFact()),"preserve failure through normal cleanup");
+  }
+  require(flow.alerts.size()==1&&r.a.report.has(0,RunReport.Fact.REALM_RESUMED),
+    "later completion or cancellation cannot revoke an actual resumption or re-announce the alert");
+ }
+ static void partialAfterRecovery(boolean close){
+  LimitRegression r=realmSession(false,3,0,false,true,close);
+  RealmFlow flow=expireRealm(r);
+  r.frame(0,"SCREEN");
+  require(r.t.observed(0,flow.failureFact())&&r.t.observed(0,RunReport.Fact.REALM_RESUMED),"resume verified");
+  flow.atHome=true;r.t.realmFinished(SystemClock.now);
+  r.view(DailyFinish.View.PACKET);r.view(DailyFinish.View.MAIL_PROMPT,"DAILY_MAIL","MAX_CONFIRM");
+  r.view(DailyFinish.View.MAIL_REWARD);r.view(DailyFinish.View.ENTRY);
+  r.view(DailyFinish.View.CLAIM);r.view(DailyFinish.View.REWARD);
+  Arrays.fill(r.v.open,false);Arrays.fill(r.v.scores,45);
+  r.view(DailyFinish.View.CLEAR);r.both(200,"UI_BACK_YELLOW");
+  r.expect(HANA,0);r.expect(HANA,1);
+  require(r.a.closes==0,"partial cannot close before both home");
+  r.view(DailyFinish.View.YARD);r.expect(HOME,0);
+  require(r.a.closes==(close?1:0),"45/100 after recovery honors close choice");
+  r.ended(close?PARTIAL_CLOSED:PARTIAL);
+  require(!r.a.message.contains("日常已完成")&&!r.a.message.contains("宝箱已开启"),"no misleading success message");
+  RunReport report=RunReport.decode(r.a.report.encode());
+  require(report!=null&&report.has(0,RunReport.Fact.REALM_RESUMED)&&!report.journal.successful()&&
+     report.journal.hanaProgress(0)==45&&report.journal.hanaProgress(1)==45&&
+     report.closed(0)==close&&report.closed(1)==close,"retain both scores, recovery and close receipts");
+  require(r.input.mailConfirms==2&&r.input.claims==2&&r.input.fires==0,"one receipt each, no battles");
+ }
+ static void realmLastStep(){
+  LimitRegression r=realmSession(false,1,0,false,false,false);
+  RealmFlow flow=expireRealm(r);
+  r.frame(0,"SCREEN");
+  require(r.t.observed(0,flow.failureFact())&&r.t.observed(0,RunReport.Fact.REALM_RESUMED),"verified recovery");
+  flow.atHome=true;r.t.realmFinished(SystemClock.now);r.ended(COMPLETE);
+  require(r.a.report.has(0,RunReport.Fact.REALM_RESUMED)&&flow.alerts.equals(Collections.singletonList(true))
+    &&r.input.fires==0&&r.input.claims==0&&r.a.closes==0,"last step alert without extra actions");
+ }
+ static void realmGuard(String fault){
+  LimitRegression r=realmSession(false,3,0,true,true);
+  RealmFlow flow=expireRealm(r);
+  if(fault.equals("late"))SystemClock.now=r.t.deadline+1;
+  r.frame(0,"SCREEN");
+  flow.atHome=!fault.equals("unverified");
+  if(fault.equals("slowPower")||fault.equals("cancel")){
+   require(r.t.observed(0,flow.failureFact())&&r.t.observed(0,RunReport.Fact.REALM_RESUMED),
+     "interpreter verified the yard before a slow final check");
+  }
+  if(fault.equals("display"))r.a.slots[1].id++;
+  if(fault.equals("user"))r.a.slots[1].user++;
+  // Reading power/keyguard state can block. Recheck the frame and session afterwards.
+  if(fault.equals("slowPower"))r.a.onPower=()->SystemClock.now+=1400;
+  if(fault.equals("changedQueue"))r.a.onPower=()->r.a.queue++;
+  boolean cancel=fault.equals("cancel");
+  if(cancel)r.t.interrupt();
+  r.t.realmFinished(SystemClock.now);
+  r.a.watchdog.run();
+  require(!r.t.running,"ineligible recovery must stop: "+fault);
+  r.ended(cancel?STOPPED:FAILED);
+  if(cancel)require(r.a.report.has(0,flow.failureFact())&&!r.a.report.has(0,RunReport.Fact.REALM_RESUMED),
+    "cancel before handoff preserves the failure without claiming continuation");
+  if(!cancel)require(r.a.report.has(0,flow.failureFact())&&!r.a.report.has(0,RunReport.Fact.REALM_RESUMED)&&
+     !RunHistory.read(r.a).report.has(0,RunReport.Fact.REALM_RESUMED),"failed handoff must not claim a resumption");
+  require(flow.alerts.equals(cancel?Collections.emptyList():Collections.singletonList(false))&&
+    r.t.prep==null&&r.input.fires==0&&r.a.closes==0,"invalid recovery cannot continue: "+fault);
+ }
+ static void realmRecognition(){
+  LimitRegression r=realmSession(false,1,0,false,true);
+  RealmFlow flow=r.t.realm;
+  flow.throwOnFrame=true;r.frame(0,"SCREEN");
+  require(r.t.running&&r.t.realm==flow&&flow.exceptions==1&&flow.alerts.isEmpty(),
+    "an interpreter exception is routed to the current realm, never directly to cleanup");
+  r.t.cancel("test complete");r.ended(STOPPED);
  }
  static void savedDaily(int mask,boolean cloneRunning,boolean hana,boolean close){
   LimitRegression r=new LimitRegression();
@@ -1049,6 +1242,14 @@ final class LimitRegression {
   require(r.input.fires==1&&r.a.message.contains("结算画面"),"settlement wait is bounded");
  }
  public static void main(String[] args)throws Exception{
+  partialAfterRecovery(false);partialAfterRecovery(true);
+  realmTransition(false,1,0,true);realmTimeout(false,true);
+  for(boolean foster:new boolean[]{true,false}){
+   realmTransition(true,1,0,foster);realmTransition(true,3,0,foster);realmTransition(true,3,1,foster);
+   realmTimeout(true,foster);incompleteCheck(foster);
+  }
+  realmContinue(false);realmContinue(true);realmRecognition();realmLastStep();
+  for(String fault:new String[]{"unverified","late","display","user","slowPower","changedQueue","cancel"})realmGuard(fault);
   courtyardBonus();
   dailyMail();
   savedDaily(1,false,true,true);savedDaily(1,true,true,true);
@@ -1100,7 +1301,7 @@ final class LimitRegression {
   blockedFire();blockedIndependentFire();blockedAccept();
   doubleStop();bonusLeftOn();inactiveBeforeWorker();
   lostFire(true);lostFire(false);slowResult();coveredResult();
-  System.out.println("Tasks time-limit, wrap-up and dungeon flow passed (141 offline scenarios)");
+  System.out.println("Tasks time-limit, wrap-up and dungeon flow passed (159 offline scenarios)");
  }
 }
 
@@ -1195,7 +1396,9 @@ class SystemClock {static long now;static long elapsedRealtime(){return now;}}
 class Log {
  static void i(String tag,String text){}
  static void w(String tag,String text,Throwable t){}
- static void e(String tag,String text,Throwable t){throw new AssertionError(text,t);}
+ static void e(String tag,String text,Throwable t){
+  if(!(t instanceof RealmFlow.ReadFailure))throw new AssertionError(text,t);
+ }
 }
 class Surface {void writeToParcel(Parcel p,int flags){throw new AssertionError();}}
 class PanelLease {static final int BEGIN=9,PULSE=10,PROBE=12;}
@@ -1214,7 +1417,7 @@ class IBinder {
  final int[] launched={0,900};
  int targetScreen(int i){return 101+i;}
  int leader,delay,attempts,fires,renews,cancels,bonusOpens,bonusTaps,claims,exits;
- int defaults,accepts,fortunes,receipts,tappedMask;
+ int defaults,accepts,fortunes,bags,receipts,tappedMask;
  int packets,mailConfirms,dismissals;
  final int[] shots=new int[2];
  final List<List<String>> lineup=Arrays.asList(new ArrayList<>(),new ArrayList<>());
@@ -1233,7 +1436,7 @@ class IBinder {
    case 741:if(Integer.parseInt(args[5])==423)mailConfirms++;break;
    case 255:if(Integer.parseInt(args[5])==430)dismissals++;break;
    case 871:fortunes++;break;
-   case 640:if(Integer.parseInt(args[5])==687)receipts++;break;
+   case 640:if(lastY==687)receipts++;if(lastY==692)bags++;break;
    case 801:
     require(independent||side==leader,"leader only");shots[side]++;fires++;break;
    case 802:require(side==leader,"leader sends renewal");renews++;break;
@@ -1321,8 +1524,32 @@ class Main implements SharedPreferences,SharedPreferences.Editor {
  }
  public void apply(){throw new AssertionError();}
 }
+// Realm interaction has its own production-flow suite. Never enter it in battle-only fixtures.
+class RealmFlow {
+ static final class ReadFailure extends RuntimeException {}
+ final List<Boolean> alerts=new ArrayList<>();
+ final int side;
+ int frames,exceptions;
+ boolean atHome,throwOnFrame;
+ RealmFlow(Tasks t,int mask,RealmDue due,long now){
+  require(t.config.realm.enabled()&&t.config.dailyMask()==mask,"unexpected realm");
+  side=due==null?0:due.side;
+  failure=due!=null&&!due.foster?RunReport.Fact.CARD_FAILED:RunReport.Fact.FOSTER_FAILED;
+ }
+ final RunReport.Fact failure;
+ boolean needs(int side,long now){return true;}
+ void step(int side,long now){frames++;if(throwOnFrame)throw new ReadFailure();}
+ void recognitionFailed(long now){exceptions++;}
+ boolean recovered(){return atHome;}
+ int failureSide(){return side;}
+ RunReport.Fact failureFact(){return failure;}
+ void announce(boolean continued){alerts.add(continued);}
+ void close(){}
+ String progress(){return "检查结界";}
+}
 class PlanManager {
  static class Approval {
+  RealmDue renewal;
   final RunPlan plan;
   final int rounds,minutes,dailyMask;
   final boolean hana,closeGames;
@@ -1465,6 +1692,8 @@ class Vision {
  boolean dailyTabLit(){return has("YARD_PAGE")&&!has("SPECIAL_TAB");}
  boolean yardInactive(){return false;}
  boolean yardCanClaim(){return has("YARD_COMPLETE_TASKS");}
+ boolean fortuneBagVisible(){return has("SIGN_BAG");}
+ Point fortuneBagContinue(){return has("SIGN_BAG")&&!has("UI_CONFIRM","UI_REWARD","FADING")?new Point(640,692):null;}
  Point dailyFortuneClose(){return has("FORTUNE")?new Point(871,107):null;}
  boolean maxLevelExtraction(){return has("VERIFIED_EXTRACTION");}
  Point cardPackSkip(){return has("VERIFIED_SKIP")?new Point(1198,50):null;}

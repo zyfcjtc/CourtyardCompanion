@@ -58,7 +58,7 @@ final class EntryDispatchRegression {
  final class Side {
   final int index;
   final String key;
-  final boolean newLaunch;
+  final boolean newLaunch,renewal;
   boolean picked;
   /* Entry identity */
   boolean current(){return EntryDispatchRegression.this.current();}
@@ -70,6 +70,21 @@ final class EntryDispatchRegression {
   int lastMatch=-1,taps,x,y,stable;
   boolean reportedLoading,entered,confirmed,checkDispatch;
   /* Entry seen */
+  final YardRecovery recovery=new YardRecovery();
+  long yardAt;int nameFrames;
+  // Only the two visual observations are supplied by the fixture.
+  boolean notice(int elapsed,Point p,String text)throws Exception{
+   int token=epoch;
+   long now=SystemClock.now+=elapsed;
+   class Notice {
+    Point duelCross(){return p;}
+    String duelCaption(Main reader){return text;}
+   }
+   Notice vision=new Notice();
+   /* Entry notices */
+   seen("waiting",now);
+   return false;
+  }
   boolean tap(int token,long now,String label,int x,int y)throws Exception{
    if(checkDispatch&&!EntryDispatchRegression.this.tap(token,now,label,x,y))return false;
    taps++;this.x=x;this.y=y;stable=0;
@@ -98,7 +113,7 @@ final class EntryDispatchRegression {
    require(!failed&&taps==count&&this.x==x&&this.y==y,"expected tap #"+count+" at "+x+","+y);
   }
  }
- final Side[] lanes={new Side(0),new Side(1)};
+ final Side[] lanes={new Side(0,false),new Side(1,false)};
  boolean busy(){return mask!=0;}
  void cancel(String why){failed=true;}
  void log(String step){}
@@ -212,6 +227,22 @@ final class EntryDispatchRegression {
   side.sample(1000,View.THIRD);side.sample(1000,View.THIRD);
   side.expectTap(2,640,623);
  }
+ static void duelNotice()throws Exception{
+  EntryDispatchRegression f=new EntryDispatchRegression();
+  Side s=f.lanes[0];s.checkDispatch=true;
+  Point x=new Point(1215,59);
+  String caption="前往斗技";
+  require(!s.notice(500,x,caption)&&!s.notice(500,x,caption),"announcement before entering is ignored");
+  s.enter();
+  s.notice(1000,x,caption);s.expectTap(1,640,596);
+  s.notice(500,null,caption);s.notice(500,x,caption);
+  s.notice(500,x,"前往挑战");s.notice(500,x,caption);
+  s.notice(1501,x,caption);s.notice(500,new Point(1216,59),caption);
+  s.notice(500,x,caption);s.expectTap(1,640,596);
+  s.notice(500,x,caption);s.expectTap(2,1215,59);
+  s.notice(1000,x,caption);s.notice(500,x,caption);s.expectTap(2,1215,59);
+  require(f.service.attempts==2,"only the enter and close buttons");
+ }
  static void retryBothSteps(){
   EntryDispatchRegression f=new EntryDispatchRegression();
   Side s=f.lanes[0];s.checkDispatch=true;
@@ -254,7 +285,7 @@ final class EntryDispatchRegression {
  }
  Side newPickerAtHome(){
   a.slots[index].id=-1;
-  Side first=lanes[index]=new Side(index);
+  Side first=lanes[index]=new Side(index,false);
   a.slots[index].id=display;
   first.picked=true;attempts=1;
   a.visible=false;
@@ -300,6 +331,7 @@ final class EntryDispatchRegression {
  // Stub only display creation, UI callbacks and op 7 (is game visible?).
  static final class Boot extends Main {
   int cancelledLaunch=-1,opened,done;
+  final boolean protectedLaunch;
   final Boot auto=this,ui=this,dashboard=this;
   Runnable later,duringQuery;
   final Slot[] slots={new Slot(0),new Slot(1)};
@@ -307,7 +339,10 @@ final class EntryDispatchRegression {
    int i,id=-1,received=1;
    final Slot preview=this;
    Slot(int i){this.i=i;}
-   void open(boolean game,int serial){id=101+i;opened++;}
+   void open(boolean game,int serial,boolean renewal){
+    require(protectedLaunch==renewal,"preserve launch guard across the wait for the other game");
+    id=101+i;opened++;
+   }
    void close(){id=-1;}
   }
   String instance(int i){return "test";}
@@ -321,8 +356,9 @@ final class EntryDispatchRegression {
    return "1";
   }
   /* Launch queue */
-  Boot(){
-   opening=true;queue=7;advance(3,false,queue);
+  Boot(){this(false);}
+  Boot(boolean renewal){
+   protectedLaunch=renewal;opening=true;queue=7;advance(3,false,queue,renewal);
    require(later!=null&&opened==1&&opening,"second launch should be queued");
    require(notice==RunSteps.Notice.WAIT,"await manual instance selection");
   }
@@ -339,7 +375,7 @@ final class EntryDispatchRegression {
   visibilityChange(false);visibilityChange(true);
   for(boolean learned:new boolean[]{false,true})for(boolean lost:new boolean[]{false,true})noReplayBeforeCancel(learned,lost);
   currentServer();independentServers();openServerList();missingDefault();currentRole();
-  retryBothSteps();
+  duelNotice();retryBothSteps();
   for(View v:new View[]{View.LOADING,View.CHANGED,View.REGIONS,View.FIRST,View.NO_DEFAULT,View.THIRD})
    interruptedRetry(v);
   for(int i=0;i<3;i++)retryBudget(i);
@@ -370,7 +406,8 @@ final class EntryDispatchRegression {
   stopped.cancelLaunch(7);stopped.check(1);
   require(stopped.notice==RunSteps.Notice.LOGIN_TIMEOUT,"queued launch cannot erase login timeout");
   Boot active=new Boot();active.cancelLaunch(6);active.check(2);
+  Boot renewal=new Boot(true);renewal.check(2);
   Boot blocked=new Boot();blocked.duringQuery=()->blocked.cancelLaunch(7);blocked.check(1);
-  System.out.println("Default login, entry dispatch, picker and launch cancellation passed (51 offline scenarios)");
+  System.out.println("Default login, entry dispatch, picker and launch cancellation passed (53 offline scenarios)");
  }
 }

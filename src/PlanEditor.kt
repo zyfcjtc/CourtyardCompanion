@@ -3,6 +3,8 @@ package dev.y700.duallab
 import android.os.SystemClock
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -11,6 +13,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
@@ -71,7 +78,7 @@ internal fun LaunchSettings(h: Hub, options: LaunchOptions, editor: Boolean) {
             if (o.rounds != null) Limits(o.each, o.rounds.orEmpty(), o.minutes, { o.rounds = it }, { o.minutes = it })
             if (o.mask != 0) {
                 SettingSwitch("领取每日红包和花合战奖励", o.hana) { o.hana = it }
-                if (o.hana) Quiet("核对花合战 100 点宝箱是否开启。")
+                if (o.hana) Quiet(if (o.close) "花合战未满 100 点时，记录进度后也会关闭游戏。" else "核对花合战 100 点宝箱是否开启。")
                 SettingSwitch(if (o.mask == 1) "完成后关闭本体" else "完成后关闭本体和分身", o.close) { o.close = it }
             }
             if (o.panel) {
@@ -149,7 +156,8 @@ internal fun PlanEditor(h: Hub, session: PlanManager.EditorSession, wide: Boolea
     val d = remember(session) { PlanDraft(session.original, session.duplicate, session.quick, session.paired) }
     var version by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
-    val form = remember(version) { Form(d) { version++; error = null } }
+    val realmEdits = remember(d) { RealmEdits(d) }
+    val form = remember(d, version) { Form(d) { version++; error = null } }
     val mask = d.participants()
     val panel = d.panel()
     val options = remember(mask, panel) { LaunchOptions("", null, mask, panel) }
@@ -211,6 +219,7 @@ internal fun PlanEditor(h: Hub, session: PlanManager.EditorSession, wide: Boolea
                     }
                 }
             }
+            if (!d.quick && mask != 0) RealmEditor(h, form, realmEdits, mask, wide)
             Paper {
                 if (!d.quick) SettingSwitch("刷副本", d.fight) { form.update { fight(it) } }
                 if (d.fight) {
@@ -229,6 +238,302 @@ internal fun PlanEditor(h: Hub, session: PlanManager.EditorSession, wide: Boolea
                 Text(if (d.quick) "开始刷绘卷" else "保存并开始")
             }
         }
+    }
+}
+
+@Composable
+private fun RealmEditor(h: Hub, form: Form, edits: RealmEdits, mask: Int, wide: Boolean) {
+    val scope = h.ui.dailyScope(mask)
+    if (scope.isEmpty()) return
+    val d = form.draft
+    val options = d.realm(scope)
+    val paired = mask == 3
+    val sides = List(if (paired) 2 else 1) { edits.read(scope, it) }
+    var active by remember(d, scope) {
+        mutableIntStateOf(if (options.side(1).enabled() && !options.side(0).enabled()) 1 else 0)
+    }
+    var open by remember(d, scope) { mutableStateOf(false) }
+    fun change(action: () -> Unit) = form.update {
+        if (participants() == mask && h.ui.dailyScope(mask) == scope) action()
+    }
+    Paper {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Section("结界管理")
+            Box(Modifier.weight(1f))
+            Text(if (open) "收起" else "展开", color = MaterialTheme.colorScheme.primary)
+        }
+        if (!open) {
+            sides.forEachIndexed { i, side ->
+                val jobs = side.summary(i, options.remind(i))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(Battle.SIDES[i], style = MaterialTheme.typography.bodyMedium)
+                    Quiet(jobs.joinToString("\n").ifEmpty { "未开启" }, Modifier.weight(1f))
+                }
+            }
+        } else {
+            val account = @Composable { i: Int ->
+                key(scope, i) {
+                    RealmAccount(i, sides[i], paired, options.remind(i),
+                        remind = { on -> change { edits.remind(scope, i, on) } },
+                        save = { edit -> change { edits.change(scope, i, edit) } })
+                }
+            }
+            when {
+                !paired -> account(0)
+                wide -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    for (i in 0..1) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(h.a.dashboard.name(i), color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.titleMedium)
+                        account(i)
+                    }
+                }
+                else -> {
+                    val labels = sides.mapIndexed { i, side -> side.tabLabel(h.a.dashboard.name(i)) }
+                    RealmTabs(labels, active) { active = it }
+                    account(active)
+                }
+            }
+            if (options.enabled()) {
+                val alerts = remember(h.surface.revision) { RealmReminders.failureEnabled(h.a) }
+                val due = !options.remind || remember(h.surface.revision) { RealmReminders.enabled(h.a) }
+                val hint = when {
+                    !alerts && !due -> "请允许应用通知，开启「结界异常」和「结界到期提醒」。"
+                    !alerts -> "请允许「结界异常」通知，了解任务是否继续。"
+                    !due -> "请开启「结界到期提醒」。"
+                    else -> "结界任务异常时，会通知你日常是否继续。"
+                }
+                SettingLink("结界通知", hint) {
+                    RealmReminders.prepareFailureChannel(h.a)
+                    h.changeNotifications()
+                }
+            }
+            if (options.remind) {
+                Quiet(if (paired) "点任一到期通知，登录双号，只执行通知所示账号已开启的结界任务。完成后关闭两边游戏。"
+                    else "点任一到期通知，登录本体并执行已开启的结界任务。完成后关闭游戏。")
+                if (sides.indices.any { options.remind(it) && sides[it].cardOn })
+                    Quiet("续挂只补空位，保留生效中或已手选的结界卡。")
+            }
+        }
+    }
+}
+
+private val cardKinds = arrayOf("太鼓优先", "斗鱼优先", "仅太鼓", "仅斗鱼")
+private val realmCategories = arrayOf("N", "R", "SR", "SSR", "SP", "UR", "素材")
+private val realmPositions = Array(8) { if (it == 0) "自动选未满级" else "第 ${it} 格" }
+
+private val growthActions = arrayOf("补空位", "替换满级式神", "补空位并替换满级式神")
+
+private fun categoryLabel(index: Int) = realmCategories[index] + if (index == RealmOptions.MATERIAL) "" else " 卡"
+
+// Conditions live in the current editor even while a task is off. Only enabledSide() reaches the plan.
+private data class RealmFields(
+    val cardOn: Boolean, val fosterOn: Boolean, val growOn: Boolean,
+    val card: RealmOptions.Rule, val foster: RealmOptions.Rule,
+    val target: Int, val category: Int, val position: Int, val cross: Boolean, val scanAll: Boolean,
+    val growth: Int, val growCategory: Int
+) {
+    constructor(s: RealmOptions.Side, paired: Boolean) : this(
+        s.card != null, s.foster != null, s.grow(),
+        s.card ?: RealmOptions.Rule(RealmOptions.TAIKO, 4, true),
+        s.foster ?: RealmOptions.Rule(RealmOptions.TAIKO, 4, true),
+        if (paired) s.target else RealmOptions.FRIENDS, s.category, s.position, s.cross, s.scanAll,
+        when { s.fill && s.replaceMax -> 2; s.replaceMax -> 1; else -> 0 }, s.growCategory
+    )
+
+    fun enabledSide() = RealmOptions.Side(card.takeIf { cardOn }, foster.takeIf { fosterOn },
+        target, category, position, cross, scanAll, growCategory, growOn && growth != 1, growOn && growth != 0)
+
+    fun tabLabel(name: String): String {
+        val count = listOf(cardOn, fosterOn, growOn).count { it }
+        return "$name · " + if (count == 0) "未开启" else "$count 项"
+    }
+    val timers get() = when {
+        cardOn && fosterOn -> "挂卡和寄养"
+        cardOn -> "挂卡"
+        fosterOn -> "寄养"
+        else -> ""
+    }
+    fun targets(i: Int): Array<String> {
+        val peer = Battle.SIDES[1 - i]
+        return arrayOf("只寄到$peer", "优先寄到$peer", "自动选择好友")
+    }
+    val cardLabel get() = cardKinds[card.kind] + " · " +
+        if (card.stars == 6) "仅 6 星" else "${card.stars} 星起"
+    fun fosterLabel(i: Int) = targets(i)[target] + " · " + categoryLabel(category) + " · " + realmPositions[position]
+    val growLabel get() = growthActions[growth] + " · " + categoryLabel(growCategory)
+    fun summary(i: Int, reminder: Boolean = false) = buildList {
+        if (cardOn) add("挂卡 · $cardLabel")
+        if (fosterOn) add(fosterLabel(i))
+        if (growOn) add(RealmOptions.GROW_LABEL + " · " + growLabel)
+        if (reminder && timers.isNotEmpty()) add(timers + "到期提醒")
+    }
+}
+
+private class RealmEdits(private val draft: PlanDraft) {
+    private val choices = mutableMapOf<Pair<String, Int>, RealmFields>()
+    fun read(scope: String, index: Int) = choices[scope to index]
+        ?: RealmFields(draft.realm(scope).side(index), draft.participants() == 3)
+
+    fun change(scope: String, index: Int, edit: RealmFields.() -> RealmFields) {
+        val next = read(scope, index).edit()
+        draft.setRealm(scope, draft.realm(scope).replace(index, next.enabledSide()))
+        choices[scope to index] = next
+    }
+
+    fun remind(scope: String, index: Int, on: Boolean) {
+        val current = draft.realm(scope)
+        if (current.side(index).timed()) draft.setRealm(scope, current.withReminder(index, on))
+    }
+}
+
+private fun RealmOptions.Rule.copy(
+    kind: Int = this.kind, stars: Int = this.stars, byYield: Boolean = this.byYield,
+    minJade: Int = this.minJade, minStamina: Int = this.minStamina
+) = RealmOptions.Rule(kind, stars, byYield, minJade, minStamina)
+
+@Composable
+private fun RealmTabs(labels: List<String>, active: Int, select: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainerLow)
+        .selectableGroup().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        for (i in 0..1) {
+            val selected = active == i
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                .background(if (selected) colors.primaryContainer else colors.surfaceContainerLow)
+                .selectable(selected, role = Role.Tab) { select(i) }.heightIn(min = 48.dp).padding(6.dp),
+                contentAlignment = Alignment.Center) {
+                Text((if (selected) "✓  " else "") + labels[i], textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RealmRow(account: String, title: String, summary: String, on: Boolean, toggle: (Boolean) -> Unit,
+                     expanded: Boolean = false, edit: (() -> Unit)? = null) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        val heading = Modifier.weight(1f)
+        val target = if (edit == null) heading else heading.clickable(
+            onClickLabel = if (expanded) "收起条件" else "编辑条件", role = Role.Button, onClick = edit)
+        Row(target.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            if (edit != null) Icon(Icons.Default.ArrowDropDown, null, Modifier.rotate(if (expanded) 180f else 0f),
+                tint = colors.onSurfaceVariant)
+        }
+        Switch(checked = on, onCheckedChange = toggle, modifier = Modifier.semantics {
+            contentDescription = "$account · $title"
+        })
+    }
+}
+
+@Composable
+private fun RealmAccount(index: Int, side: RealmFields, paired: Boolean, reminder: Boolean,
+                         remind: (Boolean) -> Unit, save: (RealmFields.() -> RealmFields) -> Unit) {
+    var expanded by remember { mutableIntStateOf(0) }
+    fun toggle(section: Int) { expanded = if (expanded == section) 0 else section }
+    val account = Battle.SIDES[index]
+    RealmRow(account, "自动挂卡", if (side.cardOn) side.cardLabel else "未开启", side.cardOn,
+        { save { copy(cardOn = it) } }, expanded == 1) { toggle(1) }
+    if (expanded == 1) {
+        CardRule(side.card, false) { change -> save { copy(card = change(card)) } }
+    }
+    HorizontalDivider()
+    RealmRow(account, "自动寄养", if (side.fosterOn) side.fosterLabel(index) else "未开启", side.fosterOn,
+        { save { copy(fosterOn = it) } }, expanded == 2) { toggle(2) }
+    if (expanded == 2) {
+        val friends = side.target != RealmOptions.PEER
+        if (paired) Picker("寄养对象", side.targets(index), side.target) { save { copy(target = it) } }
+        if (friends) {
+            Picker("好友范围", arrayOf("同区好友", "跨区好友"), if (side.cross) 1 else 0) { save { copy(cross = it == 1) } }
+            if (side.target == RealmOptions.PEER_FIRST) Quiet("另一账号没有合适位置时，再查找所选范围内的好友。")
+        } else Quiet("只在同区查找另一账号，没有合适位置就跳过。")
+        PairFields({
+            Picker("寄养式神", realmCategories, side.category) { save { copy(category = it) } }
+        }, {
+            Picker("选择方式", realmPositions, side.position) { save { copy(position = it) } }
+        })
+        if (side.position == 0) Quiet("优先选当前页等级最低的可用式神，同级选靠左的。")
+        else Quiet("只看首排第 ${side.position} 格。到期续寄时，无法核对上次的式神就跳过。")
+        CardRule(side.foster, true, scanAll = friends && side.scanAll,
+            scan = if (friends) { on -> save { copy(scanAll = on) } } else null
+        ) { change -> save { copy(foster = change(foster)) } }
+    }
+    HorizontalDivider()
+    RealmRow(account, RealmOptions.GROW_LABEL, if (side.growOn) side.growLabel else "未开启", side.growOn,
+        { save { copy(growOn = it) } }, expanded == 3) { toggle(3) }
+    if (expanded == 3) {
+        Picker("育成操作", growthActions, side.growth) { save { copy(growth = it) } }
+        Picker("育成式神", realmCategories, side.growCategory) { save { copy(growCategory = it) } }
+        Quiet(when (side.growth) {
+            0 -> "只用未满级式神补空位，保留已放入的式神。"
+            1 -> "已有空位时跳过替换。卸下满级式神后若候选变化，可能留下空位。"
+            else -> "先补空位再替换。卸下满级式神后若候选变化，可能留下空位。"
+        })
+    }
+    if (side.timers.isNotEmpty()) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            RealmRow(account, "到期提醒", "$account · ${side.timers}到期时通知", reminder, remind)
+        }
+    }
+}
+
+@Composable
+private fun MinimumIncome(label: String, amount: Int, save: (Int) -> Unit) {
+    Input(label, amount.takeIf { it > 0 }?.toString().orEmpty(), { text ->
+        if (text.all { it in '0'..'9' }) save(text.toIntOrNull() ?: 0)
+    }, limit = 3, numbers = true, hint = "不限")
+}
+
+@Composable
+private fun CardRule(rule: RealmOptions.Rule, foster: Boolean, scanAll: Boolean = false,
+                     scan: ((Boolean) -> Unit)? = null, save: ((RealmOptions.Rule) -> RealmOptions.Rule) -> Unit) {
+    PairFields({
+        Picker(if (foster) "寄养卡种" else "卡种", cardKinds, rule.kind) { value -> save { it.copy(kind = value) } }
+    }, {
+        Picker("最低星级", arrayOf("四星", "五星", "六星"), rule.stars - RealmOptions.MIN_STARS) { value ->
+            save { it.copy(stars = value + RealmOptions.MIN_STARS) }
+        }
+    })
+    Quiet(when (rule.kind) {
+        RealmOptions.TAIKO -> "没有合适的太鼓时改选斗鱼。"
+        RealmOptions.FISH -> "没有合适的斗鱼时改选太鼓。"
+        else -> "没有合适的卡就跳过。"
+    })
+    var more by remember { mutableStateOf(false) }
+    val custom = !rule.byYield || scanAll || (rule.kind != RealmOptions.FISH_ONLY && rule.minJade > 0) ||
+        (rule.kind != RealmOptions.TAIKO_ONLY && rule.minStamina > 0)
+    Row(Modifier.fillMaxWidth().clickable { more = !more }.heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(if (custom) "更多条件 · 已设置" else "更多条件", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+        Icon(Icons.Default.ArrowDropDown, null, Modifier.rotate(if (more) 180f else 0f))
+    }
+    if (!more) return
+    if (scan != null) {
+        SettingSwitch("全列表择优", scanAll, toggle = scan)
+        if (!scanAll) Quiet("在首个有达标首选卡的好友页内择优。")
+    }
+    Picker("同卡种排序", arrayOf("收益优先", "星级优先"), if (rule.byYield) 0 else 1) { value ->
+        save { it.copy(byYield = value == 0) }
+    }
+    if (!foster) Quiet("在首个有达标卡的页面内择优。")
+    val unit = if (foster) " / 6 小时" else " / 小时"
+    Quiet("最低收益，留空不限")
+    val jade = @Composable { MinimumIncome("太鼓勾玉$unit", rule.minJade) { value -> save { it.copy(minJade = value) } } }
+    val stamina = @Composable { MinimumIncome("斗鱼体力$unit", rule.minStamina) { value -> save { it.copy(minStamina = value) } } }
+    when (rule.kind) {
+        RealmOptions.TAIKO_ONLY -> jade()
+        RealmOptions.FISH_ONLY -> stamina()
+        else -> PairFields(jade, stamina)
     }
 }
 

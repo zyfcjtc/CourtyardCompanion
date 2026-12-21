@@ -27,8 +27,8 @@ final class RunSteps {
   }
  }
  enum Stage {
-  LOGIN("进入庭院","正在自动登录"), NAMES("核对双号昵称","正在核对双号昵称"),
-  DAILY("庭院事务","正在执行日常"), PREP("副本备战","正在准备队伍"),
+  LOGIN("进入庭院","正在自动登录"), NAMES("核对角色昵称","正在核对角色昵称"),
+  DAILY("庭院事务","正在执行日常"), REALM("结界管理","正在检查结界"), PREP("副本备战","正在准备队伍"),
   ROOMS("组队","正在核对房间"), BATTLE("副本挑战","正在挑战副本"),
   LEAVE("退出队伍","正在结束组队"), BONUS("关闭御魂加成","正在关闭御魂加成"),
   HANA("花合战","正在核对花合战"), HOME("返回庭院","正在返回庭院"),
@@ -51,13 +51,18 @@ final class RunSteps {
  final int rounds,minutes;
  final boolean auto,login,hasBattle;
  RunSteps(String name,Battle battle,int rounds,int minutes,boolean login,boolean daily,boolean hana,boolean close,boolean automatic){
+  this(name,battle,rounds,minutes,login,daily,hana,close,automatic,false,false);
+ }
+ RunSteps(String name,Battle battle,int rounds,int minutes,boolean login,boolean daily,boolean hana,boolean close,
+          boolean automatic,boolean realm,boolean renewal){
   this.name=name;this.login=login;this.rounds=rounds;this.minutes=minutes;
   hasBattle=battle!=null;
   auto=hasBattle&&automatic&&battle.autoTeam();
   List<Stage> order=new ArrayList<>();
   if(login)order.add(Stage.LOGIN);
-  if(auto)order.add(Stage.NAMES);
-  if(daily)order.add(Stage.DAILY);
+  if(auto||renewal)order.add(Stage.NAMES);
+  if(daily&&!renewal)order.add(Stage.DAILY);
+  if(daily&&realm)order.add(Stage.REALM);
   if(hasBattle){
    order.add(Stage.PREP);
    if(auto)order.add(Stage.ROOMS);

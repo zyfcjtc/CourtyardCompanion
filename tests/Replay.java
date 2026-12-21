@@ -165,6 +165,27 @@ class Replay {
   upload(v.frame,Imgproc.COLOR_RGB2RGBA);
   check(v.find(key)!=null,"dimmed control still matches "+key);
  }
+ static void duelCrossChecks(){
+  Mat scene=Mat.zeros(720,1280,CvType.CV_8UC3);
+  try{
+   for(String key:new String[]{"YARD_CLOSE","UI_BACK_RED"}){
+    Mat crop=v.icons.get(key).rgb;
+    int x=1215-crop.cols()/2,y=(key.equals("YARD_CLOSE")?69:59)-crop.rows()/2;
+    Mat target=scene.submat(y,y+crop.rows(),x,x+crop.cols());
+    try{crop.copyTo(target);}finally{target.release();}
+   }
+   upload(scene,Imgproc.COLOR_RGB2RGBA);
+   check(new java.awt.Point(1215,59).equals(v.duelCross()),"full screen duel notice cross");
+   v.hits.put("UI_CONFIRM",new java.awt.Point(701,461));
+   check(v.duelCross()==null,"dialog over duel notice");
+   v.hits.put("UI_CONFIRM",null);v.hits.put("UI_BACK_RED",new java.awt.Point(1215,65));
+   check(v.duelCross()==null,"disagreeing duel notice crops");
+   v.hits.put("UI_BACK_RED",new java.awt.Point(1186,64));v.hits.put("YARD_CLOSE",new java.awt.Point(1186,74));
+   check(v.duelCross()==null,"card pack corner does not identify the duel notice");
+   scene.convertTo(scene,-1,.55);upload(scene,Imgproc.COLOR_RGB2RGBA);
+   check(v.find("YARD_CLOSE")!=null&&v.find("UI_BACK_RED")!=null&&v.duelCross()==null,"dim duel notice");
+  }finally{scene.release();}
+ }
  static void tapChecks(){
   load("gear",0);
   check(v.tapPoint("UI_CONFIRM")!=null,"allow the observed transfer dialog");
@@ -244,17 +265,59 @@ class Replay {
   Mat image=Imgcodecs.imread(root+name+".png");
   try{upload(image,Imgproc.COLOR_BGR2RGBA);}finally{image.release();}
  }
+ // Reconstruct the observed layers with a real sign, the same full-size
+ // bag and its six-character prompt from a battle reward, minus the blue tint.
+ static void signBagChecks(String root,String name){
+  if(!new java.io.File(root+"evo35_21_1.png").isFile())return;
+  loadRaw(root,"evo35_21_1");
+  check(!v.fortuneBagVisible(),"battle feedback is not a sign-in bag");
+  Mat text=v.snapshot(550,678,180,32),bag=v.snapshot(491,378,304,272);
+  loadRaw(root,name);
+  Mat base=v.frame.clone();
+  Mat body=v.frame.submat(378,650,491,795),prompt=v.frame.submat(678,710,550,730);
+  try{
+   Core.subtract(text,new Scalar(28,50,65),text);
+   for(double dim:new double[]{.44,.54}){
+    base.convertTo(v.frame,-1,dim);
+    bag.copyTo(body);
+    text.copyTo(prompt);
+    upload(v.frame,Imgproc.COLOR_RGB2RGBA);
+    check(v.fortuneBagVisible()&&new java.awt.Point(640,692).equals(v.fortuneBagContinue()),"cumulative sign bag "+name+" dim="+dim);
+    check(v.dailyFortuneClose()==null,"bag blocks sign X");
+   }
+   Mat overlay=v.frame.clone();
+   try{
+    for(int[] b:new int[][]{{840,78,900,140},{290,22,417,88},{460,230,798,320},
+        {510,388,590,470},{510,470,620,550},{681,454,776,535},{565,516,714,599},
+        {540,675,735,712},{637,675,670,712}}){
+     overlay.copyTo(v.frame);
+     Imgproc.rectangle(v.frame,new Point(b[0],b[1]),new Point(b[2],b[3]),Scalar.all(0),-1);
+     upload(v.frame,Imgproc.COLOR_RGB2RGBA);
+     if(b[1]==675||b[1]==230)check(v.fortuneBagVisible()&&v.fortuneBagContinue()==null,"obscured bag still covers receipt");
+     else check(!v.fortuneBagVisible(),"missing sign bag evidence "+Arrays.toString(b));
+    }
+    for(String key:new String[]{"UI_CONFIRM","I_ACCEPT","UI_REWARD","YARD_CLOSE"}){
+     upload(overlay,Imgproc.COLOR_RGB2RGBA);
+     v.hits.put(key,new java.awt.Point(741,423));
+     check(v.fortuneBagVisible()&&v.fortuneBagContinue()==null,"sign bag blocked by "+key);
+    }
+   }finally{overlay.release();}
+  }finally{body.release();prompt.release();bag.release();text.release();base.release();}
+ }
  static void fortuneChecks(){
   String root="out/v013/",negative=root+"daily30/a/";
   String[] frames=new java.io.File(negative).list((file,name)->name.endsWith(".png"));
   if(frames!=null)for(String name:frames){
    loadRaw(negative,name.substring(0,name.length()-4));
    check(v.dailyFortuneClose()==null,"no fortune above "+name);
+   check(!v.fortuneBagVisible(),"no sign bag above "+name);
   }
   java.awt.Point expected=new java.awt.Point(871,107);
   for(String name:new String[]{"d30rec0","d30rec1"}){
    if(!new java.io.File(root+name+".png").isFile())continue;
+   signBagChecks(root,name);
    loadRaw(root,name);
+   check(!v.fortuneBagVisible(),"ordinary sign is not a cumulative bag");
    check(expected.equals(v.dailyFortuneClose()),"fortune close only "+name);
    Mat original=v.frame.clone();
    try{
@@ -432,11 +495,27 @@ class Replay {
   for(String name:new String[]{"map","list","eleven"}){
    load(name,0);
    check(v.recoveryTree()!=null&&!v.navigationBlocked(),"safe tree page "+name);
+   check(v.recoveryTree().equals(v.realmRecoveryTree()),"realm can use ordinary shortcut on "+name);
   }
   for(String name:new String[]{"duo","gear","geared","room","team","private","ready","win","repeat","treasure"}){
    load(name,0);
    check(v.recoveryTree()==null,"no recovery through action "+name);
+   check(v.realmRecoveryTree()==null,"no realm shortcut through action "+name);
   }
+  // Reproduce the offset of the guild's back + tree pair using the actual
+  // control pixels. Keep the ordinary dungeon recovery contract unchanged.
+  load("map",0);
+  Mat header=v.snapshot(0,0,160,86),shift=v.frame.submat(0,86,10,170);
+  try{header.copyTo(shift);}finally{shift.release();header.release();}
+  upload(v.frame,Imgproc.COLOR_RGB2RGBA);
+  check(v.recoveryTree()==null&&new java.awt.Point(126,37).equals(v.realmRecoveryTree()),"guild offset only in realm recovery");
+  v.hits.put("UI_BACK_YELLOW",null);
+  check(v.realmRecoveryTree()==null,"missing guild arrow");
+  load("map",0);
+  v.hits.put("UI_BACK_RED",new java.awt.Point(990,130));
+  check(v.navigationBlocked()&&!v.navigationBlocked(true)&&v.realmRecoveryTree()==null,"red back only for verified inventory");
+  v.hits.put("UI_CONFIRM",new java.awt.Point(720,440));
+  check(v.navigationBlocked(true),"card back never bypasses a confirmation");
   // An invitation can leave a readable challenge underneath it.
   load("eleven",0);
   Mat banner=v.icons.get("I_ACCEPT").rgb;
@@ -1011,6 +1090,7 @@ class Replay {
  }
  static void replay(){
   frames();
+  duelCrossChecks();
   DailyShopReplay.checks();
   renewalChecks();
   colors();

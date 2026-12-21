@@ -22,10 +22,11 @@
 
 - **一键日常**　沿用游戏当前区服和默认角色进入庭院，执行「庭院事务」。可按需领取每日红包和花合战奖励，也可在日常完成后自动关闭游戏。
 - **刷绘卷**　选好副本、轮数和限时就能开始。支持单号单刷、两个号各自单刷，或本体和分身组队。
+- **[结界管理](./docs/guide.md#结界管理)**　本体和分身可分别设置自动挂卡、寄养和到期提醒，按卡种、星级和收益筛选。旧卡已到期且仍占位时，助手会先核对并领取该卡收益，确认空位后再按方案续挂。**自家育成（实验）** 可补空位或替换满级式神。所有结界任务默认关闭。点任一到期通知，助手只检查该账号已开启的结界任务。日常中遇到结界异常时，助手会尝试回庭院继续日常，并通知处理结果。详见[实机验证范围](./docs/guide.md#验证范围)。
 - **双号互邀**　进入庭院后读取双方昵称。指定队长后，助手核对好友、发出邀请，首轮结束后尝试开启自动邀请和自动接受。
 - **阵容与御魂**　两个账号可以用不同的游戏内预设。例如 `2,3` 表示第 2 组第 3 队。是否套用预设御魂可单独选择。
 - **后台运行**　游戏在独立虚拟屏中运行，切换到其他应用后仍可继续。打开预览即可分别触控，竖屏上下排列，横屏左右排列。
-- **任务结果**　在首页点「查看结果」，按账号核对庭院事务、换装、战斗结算和花合战进度。只有确认 100 点宝箱已打开，花合战才算完成。
+- **任务结果**　在首页点「查看结果」，按账号核对庭院事务、换装、战斗结算和花合战进度。只有确认 100 点宝箱已打开，花合战才算完成。进度未满 100 点时，若勾选了关闭游戏，助手会在确认分数并返回庭院后按设置关闭，保留实际进度。
 
 ### 刷绘卷支持的副本
 
@@ -71,6 +72,12 @@
 结束任务和游戏预览，在「设置 → 更新」中点「检查应用更新」（旧版叫「检查更新」），点「下载更新」。首次更新时，系统可能要求允许庭院小助手安装应用。按提示授权后回到助手，点「安装更新」，在系统界面确认。装好后可关闭这项权限。
 
 **无需卸载旧版。** 同签名正式版覆盖安装可保留方案、设置和最近一次任务记录。联想 Y700（Android 17）已[实测从 0.1.0 升级到 0.1.1](./docs/guide.md#验证范围)，升级后 Shizuku 授权仍有效。其他机型的虚拟屏与分身支持情况可能不同。
+
+**0.4.0 升级提示**
+
+- 自动挂卡可结算三星、四星和六星太鼓或斗鱼。五星旧卡和无法确认的收益请手动领取。激活新卡前请检查游戏内的自动邀请设置。
+- 勾选日常结束后关闭游戏时，即使花合战未满 100 点，助手也会在确认进度并返回庭院后关闭游戏。想手动补分，请在启动前取消勾选。
+- 保存启用结界管理的方案后，若保留数据退回 0.3.2，旧版会限制所有方案的新增、保存和单条删除。详见[应用更新](./docs/guide.md#应用更新)。
 
 ### 第一个方案
 
@@ -145,7 +152,7 @@ bash build.sh
 感谢以下开源项目的作者和贡献者。
 
 - [moesnow/March7thAssistant](https://github.com/moesnow/March7thAssistant)　参考了从首页一键执行任务、保存常用方案和 Android 后台虚拟屏的使用方式，以及本页的文档结构。
-- [nearaura/OnmyojiAutoScript](https://github.com/nearaura/OnmyojiAutoScript/tree/a9732b93bc643705496fec3d7fbc354e5c6f8bc4)　参考了庭院和副本的识别流程。内置的 71 张 PNG 中，69 张及其匹配区域、阈值来自该项目。另两张用于识别每日红包和邮件提示。详见[原始路径](./assets/templates.txt)、[素材变更说明](./assets/NOTICE.txt)和[上游许可](./assets/OAS-LICENSE.txt)。
+- [nearaura/OnmyojiAutoScript](https://github.com/nearaura/OnmyojiAutoScript/tree/a9732b93bc643705496fec3d7fbc354e5c6f8bc4)　参考了庭院、副本和结界的识别流程。常规识图的 71 张 PNG 中，69 张及其匹配区域、阈值来自该项目。另两张用于识别每日红包和邮件提示。结界识别另有 [105 张随 APK 分发的模板](./realm-assets/realm/NOTICE.txt)。详见[原始路径](./assets/templates.txt)、[素材变更说明](./assets/NOTICE.txt)和[上游许可](./assets/OAS-LICENSE.txt)。
 - [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku) 与 [Shizuku-API](https://github.com/RikkaApps/Shizuku-API)　为助手提供经用户授权的系统服务访问能力。
 - [OpenCV](https://github.com/opencv/opencv) 与 [Microsoft ONNX Runtime](https://github.com/microsoft/onnxruntime)　分别用于图像匹配和本地模型推理。
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 与 [RapidOCR](https://github.com/RapidAI/RapidOCR)　中文识别模型来自 PaddleOCR，构建时从 `rapidocr-onnxruntime 1.4.4` 中提取 ONNX 模型。

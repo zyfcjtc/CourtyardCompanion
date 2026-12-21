@@ -67,7 +67,10 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
  }
  public void onSharedPreferenceChanged(SharedPreferences source,String key){
   if(a.disposed)return;
-  if(source==plans)invalidatePlans();
+  if(source==plans){
+   invalidatePlans();
+   if(plans.getAll().isEmpty())RealmReminders.cancelAll(a);
+  }
   else if(key==null||key.startsWith("role.")||key.equals("preferred"))forgetProfile();
   else return;
   // A single edit can touch several aliases. Rebind once after all keys are updated.
@@ -89,13 +92,14 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
   Label(RunPlan p,String issue){
    this.issue=issue;plan=p;
    id=p.id;name=p.name;
+   String realm=p.realm.enabled()?"  ·  "+p.realm.summary():"";
    if(p.dailyOnly()){
-    summary=detail=(p.dailyMask()==1?"本体日常":"双号日常")+"  ·  庭院一键完成";
+    summary=detail=(p.dailyMask()==1?"本体日常":"双号日常")+"  ·  庭院一键完成"+realm;
     return;
    }
-   detail=p.battle.title()+(p.daily?" · 含日常":"");
+   detail=p.battle.title()+(p.daily?" · 含日常":"")+realm;
    String limits=p.battle.title()+"  ·  "+(p.battle.kind==Battle.BOTH?"每号 ":"")+p.rounds+" 轮"+(p.minutes>0?"  ·  "+p.minutes+" 分钟":"");
-   summary=limits+(p.daily?"  ·  含日常":"")+(p.swap[0]||p.swap[1]?"  ·  自动换装":"");
+   summary=limits+(p.daily?"  ·  含日常":"")+(p.swap[0]||p.swap[1]?"  ·  自动换装":"")+realm;
   }
  }
  void loadLabels(){
@@ -144,6 +148,7 @@ final class Hub implements SharedPreferences.OnSharedPreferenceChangeListener {
   invalidatePlans();refresh();
  }
  void planRemoved(String id){
+  RealmReminders.cancel(a,id);
   if(id.equals(selected)){surface.resetOptions();prefs.edit().putString(KEY,ENTRY).apply();}
   invalidatePlans();refresh();
  }

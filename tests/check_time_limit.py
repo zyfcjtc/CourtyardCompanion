@@ -27,18 +27,20 @@ def main():
     entry = read("src/AutoEntry.java")
     # Exercise both the frame gate and the last check after power/keyguard calls.
     visibility = entry[entry.index(" void onHidden("):entry.index(" boolean alive(")]
-    identity = entry[entry.index("  Side(int i)"):entry.index("  synchronized boolean current(")]
+    identity = entry[entry.index("  Side(int i,boolean renewal)"):entry.index("  synchronized boolean current(")]
     picker = entry[entry.index("  boolean interruptedPicker("):entry.index("  void retryPicker(")]
     fresh = entry[entry.index(" boolean fresh("):entry.index(" void frame(")]
     # Run Side's actual observation gate and game login branches against label-only frames.
     seen = entry[entry.index("  long retryAt,"):entry.index("  boolean readyToSend(")]
     selection = entry[entry.index("   if(anchors.region(buffer))"):entry.index("   if(!checkYard(")]
+    notices = entry[entry.index("   vision.load(buffer);")+len("   vision.load(buffer);"):entry.index("   if(!recovery.waiting()&&!page.equals")]
     entry = entry[entry.index("  boolean readyToSend("):entry.index("  void handle(")]
     entry = entry.replace("android.util.Log.", "Log.")
     queue = main[main.index(" boolean launching(int serial)"):main.index(" void finishLaunch(")]
     login = read("tests/EntryDispatchRegression.java")
     login = login.replace("/* Entry visibility */", visibility).replace("/* Entry identity */", identity)
     login = login.replace("/* Interrupted picker */", picker)
+    login = login.replace("/* Entry notices */", notices)
     login = login.replace("/* Entry seen */", seen).replace("/* Entry selection */", selection)
     login = login.replace("/* Entry frame */", fresh).replace("/* Entry dispatch */", entry)
     login = login.replace("/* Launch queue */", queue)
@@ -76,7 +78,7 @@ def main():
     dialogs = (vision[vision.index(" boolean contractPrompt("):vision.index(" boolean dungeon(")]
                + vision[vision.index(" boolean gearDialog("):vision.index(" boolean presetClosed(")])
     fixture = fixture.replace("/* Gear handler */", gear).replace("/* Gear dialogs */", dialogs)
-    deps = ("RunPlan RunSteps Battle BattleLimit Renewal DailyFinish DailyRules YardDaily YardRecovery "
+    deps = ("RunPlan RealmDue RealmOptions RunSteps Battle BattleLimit Renewal DailyFinish DailyRules YardDaily YardRecovery "
             "AssetSource TouchTargets PanelPolicy RunJournal RunReport RunHistory EntryWindow EntryPatch EntryAnchors").split()
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as folder:

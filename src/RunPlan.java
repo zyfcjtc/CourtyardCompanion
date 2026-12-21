@@ -6,15 +6,16 @@ import java.util.Base64;
 import java.util.UUID;
 import java.util.zip.CRC32;
 
-/** A saved configuration only. It contains no credentials, image data or consent to spend. */
+/** Saved configuration, with no credentials, image data or automatic launch authorization. */
 final class RunPlan {
  static final int MAX_NAME=32,MAX_RECORD=4096,MAX_TAB=6,MAX_NUMBER=7;
- private static final int RPL1=0x52504c31,RPL2=0x52504c32,RPL3=0x52504c33,RPL4=0x52504c34;
+ private static final int RPL1=0x52504c31,RPL2=0x52504c32,RPL3=0x52504c33,RPL4=0x52504c34,RPL5=0x52504c35,RPL6=0x52504c36;
  private static final String BAD_MINUTES="限时请留空或输入 0–999 的整数";
  private static final Base64.Encoder ENCODER=Base64.getUrlEncoder().withoutPadding();
  private static final Base64.Decoder DECODER=Base64.getUrlDecoder();
  final String id,name,scope;
  final Battle battle;
+ final RealmOptions realm;
  private final int dailyMask;
  final int rounds;
  final int minutes; // Zero keeps the original rounds-only behavior and encoding.
@@ -38,12 +39,12 @@ final class RunPlan {
   return value;
  }
  static RunPlan dailyOnly(String id,String name,int mask,String scope){
-  return new RunPlan(id,name,mask,scope);
+  return new RunPlan(id,name,mask,scope,RealmOptions.OFF);
  }
- private RunPlan(String id,String name,int mask,String scope){
+ private RunPlan(String id,String name,int mask,String scope,RealmOptions realm){
   this.id=planId(id);this.name=planName(name);
   if(!validScope(scope,null,mask))throw new IllegalArgumentException("缺少参与账号或角色与方案不符");
-  this.scope=scope;dailyMask=mask;
+  this.scope=scope;dailyMask=mask;this.realm=realm.checked(mask);
   battle=null;rounds=minutes=0;daily=yard=login=true;
   roster=new String[]{"",""};swap=new boolean[2];tab=new int[2];number=new int[2];
  }
@@ -57,6 +58,10 @@ final class RunPlan {
  }
  RunPlan(String id,String name,Battle battle,int rounds,boolean daily,boolean yard,boolean login,
          String[] roster,boolean[] swap,String scope,int[] tab,int[] number,int minutes){
+  this(id,name,battle,rounds,daily,yard,login,roster,swap,scope,tab,number,minutes,RealmOptions.OFF);
+ }
+ private RunPlan(String id,String name,Battle battle,int rounds,boolean daily,boolean yard,boolean login,
+         String[] roster,boolean[] swap,String scope,int[] tab,int[] number,int minutes,RealmOptions realm){
   this.id=planId(id);this.name=planName(name);
   if(battle==null||!validText(battle.friend,64))throw new IllegalArgumentException("请核对副本与好友名称");
   if(rounds<1||rounds>999)throw new IllegalArgumentException("请输入 1–999 次");
@@ -66,6 +71,7 @@ final class RunPlan {
   if(daily&&!battle.supportsDaily())throw new IllegalArgumentException("庭院一键完成适用于本体单刷或双号组队");
   if(!validScope(scope,battle,battle.mask))throw new IllegalArgumentException("缺少参与账号或角色与方案不符");
   dailyMask=daily?battle.mask:0;
+  this.realm=realm.checked(dailyMask);
   if(roster==null||swap==null||roster.length!=2||swap.length!=2||
      tab==null||number==null||tab.length!=2||number.length!=2)
    throw new IllegalArgumentException("请核对两个账号的队伍设置");
@@ -82,19 +88,24 @@ final class RunPlan {
    if(!battle.uses(i)&&selected)throw new IllegalArgumentException("未参与的账号不能指定队伍");
    if(this.swap[i]&&!selected)throw new IllegalArgumentException("换装前请先指定队伍");
   }
-  if(requiresPosition()&&(minutes>0||numbered(0)||numbered(1)))throw new IllegalArgumentException("请重新填写所有旧队伍的编号");
+  if(requiresPosition()&&(realm.enabled()||minutes>0||numbered(0)||numbered(1)))throw new IllegalArgumentException("请重新填写所有旧队伍的编号");
   this.battle=battle;this.rounds=rounds;this.daily=daily;this.yard=yard;this.login=login;this.scope=scope;
  }
 
  boolean requiresPosition(){return !roster[0].isEmpty()||!roster[1].isEmpty();}
  boolean numbered(int side){return tab[side]>0;}
- RunPlan withOptions(int count,int limit,boolean enter){
+ RunPlan withRealm(RealmOptions options){
+  if(options==null)throw new IllegalArgumentException("缺少结界设置");
+  return copy(rounds,minutes,login,options);
+ }
+ RunPlan withOptions(int count,int limit,boolean enter){return copy(count,limit,enter,realm);}
+ private RunPlan copy(int count,int limit,boolean enter,RealmOptions options){
   if(dailyOnly()){
    if(count!=0||limit!=0||!enter)throw new IllegalArgumentException("纯日常方案不支持副本设置");
    requireEmptyTeams();
-   return dailyOnly(id,name,dailyMask,scope);
+   return new RunPlan(id,name,dailyMask,scope,options);
   }
-  return new RunPlan(id,name,battle,count,daily,yard,enter,roster,swap,scope,tab,number,limit);
+  return new RunPlan(id,name,battle,count,daily,yard,enter,roster,swap,scope,tab,number,limit,options);
  }
  private void requireEmptyTeams(){
   for(int i=0;i<2;i++)if(!"".equals(roster[i])||swap[i]||tab[i]!=0||number[i]!=0)
@@ -172,6 +183,10 @@ final class RunPlan {
   try(DataOutputStream out=new DataOutputStream(buffer)){
    // RPL3 extends the numbered format. Two zero pairs keep both current teams.
    int format=dailyOnly()?RPL4:minutes>0?RPL3:numbered(0)||numbered(1)?RPL2:RPL1;
+   if(realm.enabled()){
+    boolean extended=realm.extended();
+    out.writeInt(extended?RPL6:RPL5);realm.write(out,extended);
+   }
    out.writeInt(format);out.writeUTF(id);out.writeUTF(name);out.writeUTF(scope);
    if(format==RPL4){
     // Daily-only records have no battle target, timer, flags or team data.
@@ -197,10 +212,12 @@ final class RunPlan {
    CRC32 crc=new CRC32();crc.update(bytes,0,bytes.length-4);
    DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes));
    int format=in.readInt();
+   RealmOptions realm=RealmOptions.OFF;
+   if(format==RPL5||format==RPL6){realm=RealmOptions.read(in,format==RPL6);format=in.readInt();}
    if(format!=RPL1&&format!=RPL2&&format!=RPL3&&format!=RPL4)throw new IOException("unknown version");
    String id=in.readUTF(),name=in.readUTF(),scope=in.readUTF();
    RunPlan plan;
-   if(format==RPL4)plan=dailyOnly(id,name,in.readUnsignedByte(),scope);
+   if(format==RPL4)plan=new RunPlan(id,name,in.readUnsignedByte(),scope,realm);
    else{
     Battle battle=new Battle(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedByte(),in.readUTF());
     int rounds=in.readUnsignedShort(),flags=in.readUnsignedByte();
@@ -209,7 +226,7 @@ final class RunPlan {
     if(format!=RPL1)for(int i=0;i<2;i++){tab[i]=in.readUnsignedByte();number[i]=in.readUnsignedByte();}
     int minutes=format==RPL3?in.readUnsignedShort():0;
     boolean[] swap={(flags&8)!=0,(flags&16)!=0};
-    plan=new RunPlan(id,name,battle,rounds,(flags&1)!=0,(flags&2)!=0,(flags&4)!=0,roster,swap,scope,tab,number,minutes);
+    plan=new RunPlan(id,name,battle,rounds,(flags&1)!=0,(flags&2)!=0,(flags&4)!=0,roster,swap,scope,tab,number,minutes,realm);
    }
    if(in.readInt()!=(int)crc.getValue()||in.available()!=0)throw new IOException("checksum or trailing data");
    if(!plan.encode().equals(value))throw new IOException("noncanonical record");

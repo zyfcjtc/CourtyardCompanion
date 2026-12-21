@@ -109,6 +109,30 @@ final class PlanDraftTest {
   edit.setDaily(false);edit.target().mode=Battle.SOLO;
   check(!make(edit).daily,"explicit off remains off");
  }
+ static void realmDefaults(){
+  for(boolean paired:new boolean[]{false,true}){
+   PlanDraft daily=new PlanDraft(null,false,false,paired);
+   for(boolean fight:new boolean[]{true,false,true}){
+    daily.fight(fight);
+    daily.setDaily(true);
+    RunPlan saved=make(daily);
+    check(saved.daily&&saved.realm==RealmOptions.OFF,"daily never opts in to realm");
+    for(boolean duplicate:new boolean[]{false,true}){
+     PlanDraft edit=new PlanDraft(RunPlan.decode(saved.encode()),duplicate,false,paired);
+     String key=RunPlan.dailyScope(0,900,"a","b",edit.participants());
+     RealmOptions viewed=edit.realm(key);
+     check(viewed==RealmOptions.OFF&&!viewed.enabled()&&!viewed.remind,"opening settings keeps realm disabled");
+     for(int side=0;side<2;side++){
+      RealmOptions.Side account=viewed.side(side);
+      check(!account.timed()&&!account.grow()&&!account.fill&&!account.replaceMax&&!viewed.remind(side),
+            "all account actions disabled");
+     }
+     edit.setRealm(key,viewed.replace(0,RealmOptions.Side.OFF));
+     check(make(edit).realm==RealmOptions.OFF,"closing with no changes adds no realm settings");
+    }
+   }
+  }
+ }
  public static void main(String[] args){
   PlanDraft d=new PlanDraft(null,false,false,true);
   check(d.selection(true).kind==Battle.LOCAL&&d.selection(true).level==11&&d.name.equals("新建方案"),"paired defaults");
@@ -154,6 +178,7 @@ final class PlanDraftTest {
   soloAccounts();
   friendEditing();
   dailySelection(saved);
+  realmDefaults();
   PlanDraft single=new PlanDraft(null,false,false,false);
   check(make(single).battle.ownerSolo(),"single device uses owner only");
   single.fight(false);check(make(single).dailyMask()==1&&!single.panel(),"owner daily");
