@@ -95,6 +95,16 @@ final class LiveNames {
   Log.i(Main.TAG,"name verified side="+i+" samples=2");
   refresh();return true;
  }
+ // A realm visit must never enroll a replacement for an already bound role.
+ NameGlyph reread(int i,Identity expected,Vision v,long now,boolean second)throws Exception{
+  NameGlyph current=NameGlyph.yard(v.frame);
+  return expected.glyph.sameYardLettering(current)&&expected.text.equals(reader().yard(v.frame,second))&&
+    SystemClock.elapsedRealtime()-now<=1100&&identity(i)==expected?current:null;
+ }
+ void discard(int i,Identity expected){
+  Scan s=scans.get(i);
+  if(s!=null&&s.ready==expected&&scans.compareAndSet(i,s,null))refresh();
+ }
  // Normal manual launches also get a bounded read-only scan. No idle capture
  // once the name is resolved. It never competes with login or a running plan.
  boolean needs(int i,long now){

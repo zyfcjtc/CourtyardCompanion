@@ -630,6 +630,13 @@ final class RealmVision implements AutoCloseable {
     !read(566,394,144,35).equals("6小时收益")||!read(497,521,90,44).equals("取消"))return null;
   if(!sameCard(cat,candidateId,identity(cat,585,213,379)))return null;
   Yield value=yieldAt(685,430,117,36,false);
+  // Three-digit stamina offers can extend past the normal crop on Y700.
+  // Only replace an empty read. Both wider crops must agree with the visit.
+  if(value==null&&kind==1&&amount>=100&&read(685,430,117,36).isEmpty()){
+   Yield wider=yieldAt(681,430,128,36,false);
+   if(wider==null||wider.kind!=kind||wider.value!=amount)return null;
+   value=yieldAt(684,428,129,40,false);
+  }
   return value!=null&&value.kind==kind&&value.value==amount?ok:null;
  }
  // A card activation must be a single unambiguous question. Do not accept a

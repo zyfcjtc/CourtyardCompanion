@@ -17,9 +17,9 @@ def tool(name):
 vision = (root / "src/RealmVision.java").read_text(encoding="utf-8")
 
 
-def fragment(start, stop):
-    begin = vision.index(start)
-    return vision[begin:vision.index(stop, begin)]
+def fragment(start, stop, source=vision):
+    begin = source.index(start)
+    return source[begin:source.index(stop, begin)]
 
 
 observations = "\n".join((
@@ -29,6 +29,13 @@ observations = "\n".join((
     fragment(" private static final String[] FILTERS=", " Point filter()"),
 ))
 fixture = (root / "tests/RealmFlowRegression.java").read_text(encoding="utf-8")
+# Keep the live scan and identity cache. Only glyphs, OCR and the Android UI are scripted.
+names = (root / "src/LiveNames.java").read_text(encoding="utf-8")
+fixture = fixture.replace("/* Production name scan */", "\n".join((
+    fragment(" private final Main a;", " private final Runnable expireManual", names),
+    fragment(" void start(int mask)", " private void refresh()", names),
+    fragment(" boolean observe(", " // Normal manual launches", names),
+)))
 reminders = (root / "src/RealmReminders.java").read_text(encoding="utf-8")
 begin = reminders.index(" static synchronized RealmDue fixedDue(")
 fixture = fixture.replace("/* Production fixed proof */", reminders[begin:reminders.index("\n }", begin)+3])

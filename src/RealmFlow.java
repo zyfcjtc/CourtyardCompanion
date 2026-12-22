@@ -18,6 +18,18 @@ final class RealmFlow implements AutoCloseable {
  private final int[] jobs;
  private final String[] roles=new String[2];
  private final RealmEngine.Proof proof=new RealmEngine.Proof();
+ private static final class Recheck {
+  final int side;
+  final LiveNames.Identity expected;
+  final long started;
+  long first;
+  NameGlyph sample;
+  Recheck(int i,LiveNames.Identity id,long now){side=i;expected=id;started=now;}
+  String account(){return side==0?"本体":"分身";}
+ }
+ private volatile Recheck recheck;
+ private final LiveNames.Identity[] verifiedRole=new LiveNames.Identity[2];
+ private final NameGlyph[] verifiedPlate=new NameGlyph[2];
  private final Map<String,Integer> amounts=new HashMap<>();
  private final HashSet<String> full=new HashSet<>();
  private RealmEngine.Commit commit;
@@ -53,12 +65,20 @@ final class RealmFlow implements AutoCloseable {
   if(t.pair==null)a.names.start(mask);
   since=now;
  }
- @Override public void close(){if(view!=null)view.close();}
+ @Override public void close(){
+  Recheck pending=recheck;
+  if(pending!=null)a.names.discard(pending.side,pending.expected);
+  if(view!=null)view.close();
+ }
  boolean needs(int i,long now){
+  Recheck pending=recheck;
+  if(pending!=null)return i==pending.side;
   return now>=after&&(step==Step.NAMES?(mask&(1<<i))!=0&&(seen&(1<<i))==0:side==i);
  }
  boolean renewalIdentifying(){return renewal!=null&&step==Step.NAMES;}
  String progress(){
+  Recheck pending=recheck;
+  if(pending!=null)return pending.account()+" · 正在复核庭院昵称";
   if(step==Step.RECOVER)return "结界异常 · 正在核对庭院";
   if(step==Step.NAMES)return "正在核对庭院昵称";
   String label=side==0?"本体":"分身";
@@ -88,6 +108,8 @@ final class RealmFlow implements AutoCloseable {
   if(failedSide>=0)return failedSide;
   if(renewal!=null)return renewal.side;
   if(step!=Step.NAMES)return side;
+  Recheck pending=recheck;
+  if(pending!=null)return pending.side;
   int missing=mask&~seen;
   return missing==2?1:missing==1?0:jobs[0]%2;
  }
@@ -117,6 +139,7 @@ final class RealmFlow implements AutoCloseable {
  boolean recovered(){return step==Step.RECOVER&&homeMask==mask&&reported;}
  void recognitionFailed(long now){
   if(t.realm!=this||t.phase!=Tasks.REALM)return;
+  if(recheck!=null){fatal(recheckReason(recheck));return;}
   if(step==Step.RECOVER){t.stop("返回庭院时识别异常，已停止");return;}
   recover("结界画面识别异常",now);
  }
@@ -141,7 +164,7 @@ final class RealmFlow implements AutoCloseable {
   return true;
  }
  private boolean canExit(){
-  return t.realm==this&&t.realmRecovering&&step==Step.RECOVER&&side==failedSide&&
+  return recheck==null&&t.realm==this&&t.realmRecovering&&step==Step.RECOVER&&side==failedSide&&
     seen==mask&&t.fresh()&&stableSession();
  }
  private void exitOnce(int action,Point point,long now)throws Exception{
@@ -162,7 +185,7 @@ final class RealmFlow implements AutoCloseable {
    }
   }
   if(t.v.recoveryYard()){
-   if(!a.names.observe(side,t.v,now)||!t.fresh()){proof.clear();return;}
+   if(!verifyYard(side,now)||!t.fresh()){proof.clear();return;}
    String role=a.names.label(side);
    if(role==null||role.isEmpty()||!stableSession()||role.equals(roles[1-side])){
     fatal("庭院角色与本次任务不一致");return;
@@ -220,10 +243,51 @@ final class RealmFlow implements AutoCloseable {
   return true;
  }
  private boolean valid(){
-  return t.realm==this&&!t.realmRecovering&&t.fresh()&&t.realmCurrent()&&identityCurrent();
+  return recheck==null&&t.realm==this&&!t.realmRecovering&&t.fresh()&&t.realmCurrent()&&identityCurrent();
+ }
+ // Only the first scan may establish an identity. A transient effect on the
+ // nameplate must not erase the object also used by the active pairing.
+ private boolean verifyYard(int i,long now)throws Exception{
+  if(roles[i]==null&&t.pair==null)return a.names.observe(i,t.v,now);
+  if(!yard())return false;
+  LiveNames.Identity expected=a.names.identity(i);
+  if(expected==null||!stableSession()){fatal("结界账号或设备状态已变化");return false;}
+  NameGlyph current=NameGlyph.yard(t.v.frame);
+  if(expected.glyph.sameYard(current)||expected==verifiedRole[i]&&verifiedPlate[i].sameYard(current))return true;
+  proof.clear();
+  recheck=new Recheck(i,expected,now);
+  return false;
+ }
+ private String recheckReason(Recheck pending){
+  boolean returning=step==Step.RETURN||step==Step.RECOVER;
+  return (returning?"返回庭院时无法确认":"无法确认")+pending.account()+"昵称";
+ }
+ // While uncertain, even navigation and recovery are read-only. Resume the
+ // same step on a later frame, with no tap evidence from before the mismatch.
+ private void recheckYard(Recheck pending,long now)throws Exception{
+  int i=pending.side;
+  if(!stableSession()||pending.expected!=a.names.identity(i)||t.realmRecovering!=(step==Step.RECOVER)){
+   fatal("结界账号或设备状态已变化");return;
+  }
+  if(now-pending.started>=6000){fatal(recheckReason(pending));return;}
+  boolean second=pending.first!=0&&now>pending.first&&now-pending.first<=1650;
+  pending.first=0;
+  if(!t.v.recoveryYard())return;
+  if(view!=null){
+   view.load(t.v.frame,a.names.reader());
+   if(dialog()||view.has("UI_REWARD")||view.has("U_CIRCLE_ALTERNATE")||view.menu())return;
+  }
+  if(!t.fresh())return;
+  NameGlyph current=a.names.reread(i,pending.expected,t.v,now,second);
+  if(current==null||!t.fresh())return;
+  if(!second){pending.first=now;pending.sample=current;return;}
+  if(!pending.sample.sameYard(current))return;
+  // Remember this appearance only for its original identity. Pairing keeps
+  // the exact same object and all subsequent frames use the strict matcher.
+  verifiedRole[i]=pending.expected;verifiedPlate[i]=current;recheck=null;
  }
  private void identify(int i,long now)throws Exception{
-  if(!a.names.observe(i,t.v,now)||!t.fresh())return;
+  if(!verifyYard(i,now)||!t.fresh())return;
   String name=a.names.label(i);
   if(name==null||name.isEmpty())return;
   if(renewal!=null&&i==renewal.side&&!renewal.matchesRole(name)){
@@ -272,6 +336,7 @@ final class RealmFlow implements AutoCloseable {
  }
  void step(int i,long now)throws Exception{
   if(!needs(i,now)||t.realm!=this||!t.fresh())return;
+  if(recheck!=null){recheckYard(recheck,now);return;}
   if(step==Step.RECOVER){returnSafely(now);return;}
   if(t.realmRecovering||now-since>45000){recover("结界页面超时",now);return;}
   if(view==null){recover("结界识别初始化失败",now);return;}
@@ -321,7 +386,7 @@ final class RealmFlow implements AutoCloseable {
     move(grow?Step.GROW:foster?Step.NURSERY:Step.CARD,now);
   }else if(guild())send("进入结界",view.find("GUILD_REALM"),now);
   else if(yard()){
-   if(!a.names.observe(side,t.v,now)||!identityCurrent()){proof.clear();return;}
+   if(!verifyYard(side,now)||!identityCurrent()){proof.clear();return;}
    Point guild=view.find("MAIN_GOTO_GUILD");
    if(guild!=null)send("进入阴阳寮",guild,now);
    else send("卷轴",t.v.dailyScroll(),now);
@@ -706,7 +771,7 @@ final class RealmFlow implements AutoCloseable {
    else if(title.isEmpty())send("回庭院",t.v.realmTree(),now);
    else proof.clear();
   }else if(room()||guild())send("回庭院",t.v.realmTree(),now);
-  else if(yard()&&a.names.observe(side,t.v,now)&&identityCurrent()){
+  else if(yard()&&verifyYard(side,now)&&identityCurrent()){
    if(proof.same("庭院"+roles[side],0,0,now)){index++;startJob(now);}
   }else proof.clear();
  }

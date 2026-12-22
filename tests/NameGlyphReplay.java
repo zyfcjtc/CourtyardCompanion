@@ -39,7 +39,36 @@ final class NameGlyphReplay {
   Replay.check(captain.matchesCaptain(v.frame,x,y,gear)&&!NameGlyph.floor11(v.frame,x,y,gear,label),
       "right inviter, different last dungeon character");
  }
+ private static void plateChange(){
+  Mat frame=Mat.zeros(720,1280,org.opencv.core.CvType.CV_8UC3);
+  try{
+   // Synthetic lettering and two thin warm strokes beyond the last letter.
+   for(int x=5;x<80;x+=9)for(int y=4;y<18;y++)frame.put(31+y,128+x,217,210,196,217,210,196);
+   NameGlyph plain=NameGlyph.yard(frame);
+   for(int x=86;x<98;x++)for(int y:new int[]{15,17})frame.put(31+y,128+x,189,183,173);
+   NameGlyph decorated=NameGlyph.yard(frame);
+   Replay.check(plain!=null&&decorated!=null&&!plain.sameYard(decorated)&&
+      plain.sameYardLettering(decorated)&&decorated.sameYardLettering(plain),
+      "a thin dim ribbon can qualify for an OCR recheck only");
+   frame.put(31+14,128+90,185,179,168);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"dense suffix must block alternate proof");
+   frame.put(31+14,128+90,0,0,0);
+   frame.put(31+15,128+97,217,210,196);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"even one new bright suffix pixel blocks alternate proof");
+   frame.put(31+15,128+97,189,183,173);
+   for(int x=6;x<72;x++)frame.put(31+3,128+x,189,183,173);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"widespread dim stroke differences block alternate proof");
+   for(int x=6;x<72;x++)frame.put(31+3,128+x,0,0,0);
+   frame.put(31+8,128+77,0,0,0);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"a clipped original stroke blocks alternate proof");
+   for(int x=5;x<80;x+=9)for(int y=4;y<18;y++)frame.put(31+y,128+x,175,168,154,175,168,154);
+   NameGlyph faint=NameGlyph.yard(frame);
+   for(int x=86;x<98;x++)for(int y:new int[]{15,17})frame.put(31+y,128+x,0,0,0);
+   Replay.check(faint!=null&&!faint.sameYardLettering(NameGlyph.yard(frame)),"no fallback without strong strokes");
+  }finally{frame.release();}
+ }
  static void checks(){
+  plateChange();
   Vision v=Replay.v;
   NameGlyph[] pair=new NameGlyph[2];
   for(int side=0;side<2;side++){
@@ -52,7 +81,8 @@ final class NameGlyphReplay {
    for(String name:new String[]{"../soul30/stepHanaBack","../v093/run/r4end-8","../v093/run/r5end-11"}){
     Replay.load(name,side);
     NameGlyph live=NameGlyph.yard(v.frame);
-    Replay.check(pair[side].sameYard(live)&&!pair[1-side].sameYard(live),"same side only "+name);
+    Replay.check(pair[side].sameYard(live)&&!pair[1-side].sameYard(live)&&
+      !pair[1-side].sameYardLettering(live),"same side only "+name);
    }
    Replay.load("../soul30/stepHanaOpen",side);
    Replay.check(NameGlyph.yard(v.frame)==null,"no name from task page");

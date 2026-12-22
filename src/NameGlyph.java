@@ -58,6 +58,29 @@ final class NameGlyph {
  boolean sameYard(NameGlyph other){
   return other!=null&&matches(other,1f,0,0,.965f,.87f);
  }
+ // Only for two-frame OCR rechecks. Some courtyard skins add thin, warm
+ // lines behind the name. Require identical bright strokes over the ENTIRE
+ // crop (including any suffix), allowing only sparse, dimmer differences.
+ boolean sameYardLettering(NameGlyph other){
+  if(other==null)return false;
+  if(sameYard(other))return true;
+  final float bright=(200-62)/155f, visible=(110-62)/155f;
+  int solid=0,shared=0,different=0;
+  for(int x=0;x<width;x++){
+   int changes=0;
+   for(int y=0;y<height;y++){
+    int k=y*width+x;
+    float a=ink[k],b=other.ink[k];
+    if((a>=bright)!=(b>=bright))return false;
+    if(a>=bright)solid++;
+    if(a>=visible&&b>=visible)shared++;
+    else if(a>=visible||b>=visible){
+     if(++changes>2||++different>64)return false;
+    }
+   }
+  }
+  return solid>=33&&different*8<=shared;
+ }
  boolean matchesCard(Mat rgb,int slotX,int slotY,boolean selected){
   if(!valid(rgb)||slotX<0||slotX>1280-245||slotY<0||slotY>720-59)return false;
   byte[] strip=new byte[90];

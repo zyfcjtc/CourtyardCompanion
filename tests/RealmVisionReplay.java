@@ -514,6 +514,26 @@ final class RealmVisionReplay {
   text.put(685,"每小时勾玉+67");
   rv.bind(frame,labels);
   expect(rv.confirm(true,0,67,0,id)==null,"reject hourly amount in six-hour offer");
+  // Y700 can miss the last digit in the narrow six-hour stamina crop.
+  text.remove(685);text.put(681,"体力+151");text.put(684,"体力+151");
+  rv.bind(frame,labels);
+  expect(ok.equals(rv.confirm(true,1,151,0,id)),"two wider reads confirm three-digit stamina");
+  expect(rv.confirm(true,1,150,0,id)==null&&rv.confirm(true,0,151,0,id)==null,
+    "wider offer must agree with the selected friend and resource");
+  for(int x:new int[]{681,684}){
+   for(String bad:new String[]{"","体力+15","体力+152","每小时体力+151","勾玉+151"}){
+    text.put(x,bad);rv.bind(frame,labels);
+    expect(rv.confirm(true,1,151,0,id)==null,"reject missing or conflicting wider offer "+x);
+   }
+   text.put(x,"体力+151");
+  }
+  for(String bad:new String[]{"体力+15","151?","每小时体力+151"}){
+   text.put(685,bad);rv.bind(frame,labels);
+   expect(rv.confirm(true,1,151,0,id)==null,"never override nonempty six-hour read");
+  }
+  text.remove(685);text.put(681,"体力+99");text.put(684,"体力+99");rv.bind(frame,labels);
+  expect(rv.confirm(true,1,99,0,id)==null,"wider crops are for three-digit stamina only");
+  text.remove(681);text.remove(684);
   text.put(685,"体力+100");
   rv.bind(frame,labels);
   expect(ok.equals(rv.confirm(true,1,100,0,id)),"stamina offer");

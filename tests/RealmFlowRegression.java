@@ -2,6 +2,7 @@ package dev.y700.duallab;
 
 import android.graphics.Point;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.BooleanSupplier;
 import static dev.y700.duallab.RunReport.Fact.*;
 
@@ -29,15 +30,30 @@ final class RealmFlowRegression {
   final Screen[] views={yard(),yard()};
   long now=10000;
   Rig(RunPlan p,RealmDue request)throws Exception{
+   this(p,request,false);
+  }
+  Rig(RunPlan p,RealmDue request,boolean paired)throws Exception{
    t=new Tasks(p,request);
+   if(paired){
+    t.a.names.start(3);
+    for(int i=0;i<2;i++)for(int pass=0;pass<2;pass++){
+     now+=290;frame(i);
+     check(t.a.names.observe(i,t.v,now)==(pass==1),"pairing requires two original samples");
+    }
+    t.pair=t.new Pairing();
+   }
    flow=t.realm=new RealmFlow(t,p.dailyMask(),request,now);
   }
   Rig(RealmOptions.Side side)throws Exception{this(plan(side,false,true),null);}
   public void close(){flow.close();}
+  void frame(int i){
+   SystemClock.ms=now;
+   t.v.frame=views[i];views[i].side=i;views[i].text=t.a.names.labels[i];
+  }
   void tick()throws Exception{
    now+=290;
    for(int i=0;i<2;i++)if(t.running&&flow.needs(i,now)){
-    t.v.frame=views[i];flow.step(i,now);
+    frame(i);flow.step(i,now);now=SystemClock.ms;
    }
   }
   void waitFor(BooleanSupplier done)throws Exception{
@@ -196,6 +212,177 @@ final class RealmFlowRegression {
    check(!r.t.finished,"a detached flow cannot take control");
   }
  }
+ static void returnAfterFlicker()throws Exception{
+  RealmOptions.Side all=new RealmOptions.Side(rule,rule,RealmOptions.PEER,
+    RealmOptions.N,0,false,false,RealmOptions.N,true,true);
+  try(Rig r=new Rig(plan(all,true,true),null)){
+   for(int i=0;i<2;i++){
+    r.enter(i,false);
+    Screen active=activeCard();active.cardSeconds=65000;r.only(i,active,2);r.back(i,false);
+   }
+   r.enter(0,true);
+   Screen occupied=nursery();occupied.fosterSeconds=21455;r.only(0,occupied,2);r.back(0,true);
+   check(r.t.a.reminders.size()==3&&r.t.report.has(0,FOSTER_ACTIVE),"owner timer registered before returning");
+   LiveNames.Identity owner=r.t.a.names.identity(0);
+   Screen back=r.views[0];
+   back.glyph=1;r.only(0,back,1); // One distorted frame, even though OCR would read the same name.
+   r.views[0]=yard();r.quiet(2);
+   check(r.t.running&&owner==r.t.a.names.identity(0)&&r.views[0].nameReads.equals(Arrays.asList(false,true)),
+     "recheck the original identity on two independent readings");
+   r.enter(1,true);
+   Screen clone=nursery();clone.fosterSeconds=21560;r.only(1,clone,2);r.back(1,true);
+   for(int i=0;i<2;i++){
+    r.enter(i,true);r.only(i,home(0,0,"RS_N_SELECTED"),2);r.back(i,true);
+   }
+   r.waitFor(()->r.t.finished);
+   check(r.t.inputs.size()==30&&r.t.a.alerts.isEmpty()&&r.t.a.cancels==0&&
+      r.t.a.reminders.equals(Arrays.asList("0:甲:false:65000000","1:乙:false:65000000",
+        "0:甲:true:21455000","1:乙:true:21560000"))&&r.t.report.has(1,FOSTER_ACTIVE)&&
+      r.t.report.has(0,GROW_SKIP)&&r.t.report.has(1,GROW_SKIP),
+      "finish both home checks with four timers and no duplicated jobs after a single bad frame");
+  }
+  try(Rig r=new Rig(plan(both,true,true),null,true)){
+   r.views[0].glyph=-1;r.quiet(1);
+   r.views[0]=yard();r.enter(0,false);
+   check(r.t.pair.current(),"rechecking at entry preserves both pre-verified pairing objects");
+  }
+  try(Rig r=new Rig(card)){
+   r.enter(0,false);r.flow.recognitionFailed(r.now);
+   Screen back=yard();back.glyph=-1;r.only(0,back,1);
+   back.glyph=0;r.waitFor(()->r.t.finished);
+   check(r.flow.recovered()&&r.t.inputs.size()==3&&r.t.report.has(0,REALM_RESUMED)&&
+      r.t.report.has(0,CARD_FAILED),"recheck a recovery yard without restarting failed work");
+  }
+ }
+ static void nameplateChanges()throws Exception{
+  for(boolean borrowed:new boolean[]{true,false})try(Rig r=new Rig(plan(both,true,true),null,true)){
+   Screen[] back=new Screen[2];
+   for(int i=0;i<2;i++){
+    r.enter(i,false);
+    Screen active=activeCard();active.cardSeconds=4500;
+    r.only(i,active,2);r.back(i,false);
+    back[i]=r.views[i];back[i].glyph=2+i;
+   }
+   if(borrowed){
+    // Show the owner's already accepted new appearance on the clone display.
+    // Even an OCR result that agrees with the clone must not admit these strokes.
+    back[1].glyphSide=0;back[1].glyph=2;r.quiet(32);
+    check(!r.t.running&&!r.t.finished&&r.t.a.alerts.equals(Collections.singletonList("1:挂卡:false"))
+      &&r.t.a.reminders.size()==2,"a verified appearance must never cross accounts");
+    continue;
+   }
+   r.enter(0,true);
+   Screen active=nursery();active.fosterSeconds=3500;r.only(0,active,2);r.back(0,true);
+   r.views[0].glyph=2;r.enter(1,true);
+   check(r.t.pair.current()&&r.views[0].nameReads.isEmpty()&&
+     back[0].nameReads.equals(Arrays.asList(false,true))&&back[1].nameReads.equals(Arrays.asList(false,true)),
+     "reuse each double-checked nameplate for its account on return and re-entry: "+
+       back[0].nameReads+" / "+back[1].nameReads);
+  }
+  try(Rig r=new Rig(card)){
+   r.waitFor(()->r.t.a.names.identity(0)!=null);
+   r.views[0]=yard();r.views[0].glyph=2;r.quiet(2);
+   r.views[0].glyph=3;r.quiet(1);
+   check(r.flow.progress().contains("正在复核"),"different appearances cannot jointly prove a name");
+   Screen stable=yard();stable.glyph=3;r.views[0]=stable;r.enter(0,false);
+   check(stable.nameReads.equals(Arrays.asList(false,true)),"two matching samples can finish the recheck");
+  }
+  try(Rig r=new Rig(card)){
+   r.waitFor(()->r.t.a.names.identity(0)!=null);
+   r.views[0]=yard();r.views[0].glyph=2;r.t.a.names.labels[0]="新角色";r.quiet(22);
+   check(!r.t.running&&!r.t.finished&&!r.views[0].nameReads.isEmpty()&&r.t.a.reminders.isEmpty(),
+     "matching lettering on a changed nameplate cannot override different OCR text");
+  }
+ }
+ static void recheckGuards()throws Exception{
+  try(Rig r=new Rig(plan(both,true,true),null,true)){
+   // The clone delivers the first frame. Neither side has completed NAMES.
+   r.views[1].glyph=1;r.now+=290;r.frame(1);r.flow.step(1,r.now);
+   check(r.flow.progress().equals("分身 · 正在复核庭院昵称"),"show the account under recheck");
+   check(!r.flow.needs(0,r.now)&&r.flow.needs(1,r.now),"only the uncertain clone may be sampled");
+   r.quiet(22);
+   check(!r.t.running&&!r.t.finished&&r.t.a.alerts.equals(Collections.singletonList("1:结界检查:false")),
+     "a failed paired entry check belongs to the clone even when the first job targets the owner");
+  }
+  try(Rig r=new Rig(card)){
+   r.waitFor(()->r.t.a.names.identity(0)!=null);
+   r.views[0].glyph=1;r.quiet(1);
+   r.views[0]=yard();r.quiet(1);
+   r.views[0].ocrMillis=1101;r.quiet(1);
+   check(r.views[0].nameReads.equals(Arrays.asList(false,true)),"second matching OCR result arrives late");
+   r.views[0]=room();r.quiet(3);
+   Screen fresh=yard();r.views[0]=fresh;r.enter(0,false);
+   check(fresh.nameReads.equals(Arrays.asList(false,true)),"require two fresh readings after late OCR");
+  }
+  for(String interruption:new String[]{"room","dialog","late","stale"})try(Rig r=new Rig(card)){
+   r.waitFor(()->r.t.a.names.identity(0)!=null);
+   r.views[0].glyph=1;r.quiet(1);
+   r.views[0]=yard();r.quiet(1);
+   switch(interruption){
+    case "room":r.views[0]=room();r.quiet(3);break;
+    case "dialog":r.views[0]=screen("YARD","UI_CONFIRM");r.quiet(3);break;
+    case "late":r.now+=1700;break;
+    case "stale":r.t.fresh=false;r.quiet(1);r.t.fresh=true;break;
+   }
+   if(!interruption.equals("stale")){r.views[0]=yard();r.quiet(1);}
+   // A room would normally accept an entry tap after two samples. A pending
+   // identity check must own the entire flow, even away from the courtyard.
+   r.views[0]=room();r.quiet(3);
+   check(r.t.running&&!r.t.realmRecovering,"interrupted proof stays passive: "+interruption);
+   r.views[0]=yard();r.enter(0,false);
+  }
+  for(boolean watchdog:new boolean[]{false,true})try(Rig r=new Rig(card)){
+   r.waitFor(()->r.t.a.names.identity(0)!=null);
+   r.views[0].glyph=1;r.quiet(1);
+   if(watchdog)r.t.requestRealmRecovery(r.flow,r.now);
+   else r.flow.recognitionFailed(r.now);
+   r.views[0]=room();r.quiet(22);
+   check(!r.t.running&&!r.t.finished&&!r.t.report.has(0,REALM_RESUMED),
+     "neither a watchdog timeout nor a recognition failure may authorize recovery taps during recheck");
+  }
+  for(String failure:new String[]{"strokes","missing","text","late","display","peer","inactive"})
+   try(Rig r=new Rig(plan(both,true,true),null)){
+    r.waitFor(()->r.t.a.names.identity(1)!=null);
+    r.views[0].glyph=1;r.quiet(1);
+    r.views[0]=yard();
+    switch(failure){
+     case "strokes":r.views[0].glyph=1;break;
+     case "missing":r.views[0].glyph=-1;break;
+     case "text":r.t.a.names.labels[0]="另一个角色";break;
+     case "late":r.now+=6001;break;
+     case "display":r.t.a.slots[0].id++;break;
+     case "peer":r.t.a.names.clear(1);break;
+     case "inactive":r.t.a.active=false;break;
+    }
+    r.quiet(22);
+    check(!r.t.running&&!r.t.finished&&!r.t.realmRecovering&&r.t.a.reminders.isEmpty()&&
+       r.t.a.alerts.size()==1,"unverified identity stops without recovery input or receipts: "+failure);
+   }
+ }
+ static void cancelRecheck()throws Exception{
+  for(boolean restarted:new boolean[]{false,true}){
+   LiveNames names;
+   LiveNames.Identity peer,next=null;
+   try(Rig r=new Rig(plan(both,true,true),null)){
+    names=r.t.a.names;
+    r.waitFor(()->names.identity(1)!=null);
+    peer=names.identity(1);
+    r.views[0].glyph=1;r.quiet(1);
+    r.t.running=false;r.t.realm=null;
+    if(restarted){
+     // Another scan of the same role may finish before the old worker closes.
+     names.start(1);r.views[0]=yard();
+     for(int pass=0;pass<2;pass++){
+      r.now+=290;r.frame(0);names.observe(0,r.t.v,r.now);
+     }
+     next=names.identity(0);
+     check(next!=null,"a new scan has replaced the original binding");
+    }
+   }
+   check(names.identity(0)==next&&names.identity(1)==peer,
+      "closing a pending recheck discards only its own uncertain identity");
+  }
+ }
  static void occupied()throws Exception{
   try(Rig r=new Rig(plan(both,true,true),null)){
    for(int i=0;i<2;i++){
@@ -252,7 +439,7 @@ final class RealmFlowRegression {
   RunPlan p=plan(peer,true,true);
   try(Rig r=new Rig(p,renewal(p,"乙"))){
    r.enter(1,true);
-   check(r.t.a.names.observed==3,"peer identities are checked");
+   check(r.t.a.names.identity(0)!=null&&r.t.a.names.identity(1)!=null,"peer identities are checked");
    Screen conflict=nursery("UTILIZE_ADD");conflict.fosterSeconds=1900;
    r.only(1,conflict,4);
    check(r.t.a.reminders.isEmpty(),"conflicting timer and free slot");
@@ -360,7 +547,7 @@ final class RealmFlowRegression {
   RealmDue request=pending.delivered();
   try(Rig r=new Rig(p,request)){
    r.enter(1,false);
-   check(r.t.a.names.observed==3,"card renewal verifies both identities");
+   check(r.t.a.names.identity(0)!=null&&r.t.a.names.identity(1)!=null,"card renewal verifies both identities");
    Screen stock=screen("A_CHECK_CARD","A_EMPTY","A_ACTIVATE_GRAY");
    stock.filter="斗鱼";
    stock.stock.add(new RealmVision.Card(1,6,215,305,5,"",false));
@@ -594,7 +781,7 @@ final class RealmFlowRegression {
   }
   try(Rig r=new Rig(card)){
    r.enter(0,false);r.views[0]=room();r.now+=46000;r.tick();
-   r.t.beforeInput=()->r.t.a.names.labels[0]="换了角色";
+   r.t.beforeInput=()->r.t.a.names.clear(0);
    r.waitFor(()->!r.t.running);
    check(!r.t.inputs.contains("0:YARD_TREE")&&!r.t.finished&&
      r.t.a.alerts.equals(Collections.singletonList("0:挂卡:false")),"changed role before dispatch");
@@ -658,7 +845,7 @@ final class RealmFlowRegression {
  }
  static void interruption()throws Exception{
   try(Rig r=new Rig(card)){
-   r.t.beforeInput=()->r.t.a.names.labels[0]="已换号";
+   r.t.beforeInput=()->r.t.a.names.clear(0);
    r.waitFor(()->!r.t.running);
    check(r.t.inputs.isEmpty()&&!r.t.finished,"revalidate identity at dispatch, not just at recognition");
   }
@@ -985,9 +1172,10 @@ final class RealmFlowRegression {
    r.enter(1,false);
    Screen active=activeCard();active.cardSeconds=3600;
    r.only(1,active,2);r.back(1,false);
-   r.t.a.names.labels[1]="新分身";
+   r.t.a.names.labels[1]="新分身";r.views[1].glyph=1;
    r.waitFor(()->!r.t.running);
    check(!r.t.finished&&!r.t.realmRecovering&&r.t.inputs.size()==5&&!r.t.report.renewalReady()&&
+      r.t.a.last.contains("返回庭院时无法确认分身昵称")&&r.t.a.reminders.size()==1&&
       r.t.report.has(1,CARD_ACTIVE)&&!r.t.report.has(1,FOSTER_ACTIVE),
       "identity change between jobs stops dispatch and keeps the first receipt");
   }
@@ -1086,7 +1274,7 @@ final class RealmFlowRegression {
   try(Rig r=new Rig(plan(replace,false,false),null)){
    r.enter(0,true);
    r.views[0]=home(0,4,"RS_SR_SELECTED","MAX_2","CANDIDATE");
-   r.t.beforeInput=()->r.t.a.names.labels[0]="换号";
+   r.t.beforeInput=()->r.t.a.names.clear(0);
    r.waitFor(()->!r.t.running);
    check(!r.t.inputs.contains("0:MAX_2"),"stop before removal if account changes during dispatch");
   }
@@ -1188,6 +1376,7 @@ final class RealmFlowRegression {
   }
  }
  public static void main(String[] args)throws Exception{
+  returnAfterFlicker();nameplateChanges();recheckGuards();cancelRecheck();
   fixedColumnRenewal();fixedColumnPortrait();reminderPartners();recoverCard();guardedReturn();identity();occupied();noVacancy();renewalOnly();expiredRenewal();cardRenewal();activate();foster();friendSelection();interruption();conflictingViews();
   categories();friendTabs();
   inventoryPages();scanPages();fullThenAlternative();
@@ -1202,6 +1391,9 @@ final class RealmFlowRegression {
 }
 
 final class Screen {
+ int side,glyph,glyphSide=-1,ocrMillis;
+ String text;
+ final List<Boolean> nameReads=new ArrayList<>();
  private static final Map<String,Point> anchors=new HashMap<>();
  final Map<String,Point> marks=new LinkedHashMap<>();
  final List<RealmVision.Card> stock=new ArrayList<>(),friends=new ArrayList<>();
@@ -1288,7 +1480,13 @@ final class RealmVision {
 }
 
 final class Main {
- final Names names=new Names();
+ static final String TAG="test";
+ static final class Slot {
+  int user,id;
+  Slot(int i){user=i==0?0:900;id=377+i;}
+ }
+ final Slot[] slots={new Slot(0),new Slot(1)};
+ final LiveNames names=new LiveNames(this);
  final List<String> reminders=new ArrayList<>(),alerts=new ArrayList<>();
  int cancels;RealmDue sibling;long left;
  boolean active=true,notify=true;
@@ -1297,16 +1495,31 @@ final class Main {
  static boolean missingAssets;
  Object getAssets(){return missingAssets?null:this;}
  void note(String message){last=message;}
- static final class Names {
-  String[] labels={"甲","乙"};
-  int observed;
-  void start(int mask){}
-  Object reader(){return null;}
-  String label(int i){return labels[i];}
-  boolean observe(int i,Vision v,long now){
-   observed|=1<<i;return v.atCourtyard()&&labels[i]!=null;
-  }
+}
+final class SystemClock {
+ static long ms;
+ static long elapsedRealtime(){return ms;}
+}
+final class Log {static void i(String tag,String message){}}
+final class NameGlyph {
+ final int side,strokes;
+ NameGlyph(Screen s){side=s.glyphSide<0?s.side:s.glyphSide;strokes=s.glyph;}
+ static NameGlyph yard(Screen s){return s.glyph<0?null:new NameGlyph(s);}
+ boolean sameYard(NameGlyph other){return other!=null&&side==other.side&&strokes==other.strokes;}
+ // 2 and 3 differ from 0 only in decoration. 1 is a different character.
+ private int letters(){return strokes==2||strokes==3?0:strokes;}
+ boolean sameYardLettering(NameGlyph other){return other!=null&&side==other.side&&letters()==other.letters();}
+}
+final class NameReader {
+ String yard(Screen s,boolean second){
+  SystemClock.ms+=s.ocrMillis;s.nameReads.add(second);return s.text;
  }
+}
+final class LiveNames {
+ /* Production name scan */
+ final String[] labels={"甲","乙"};
+ NameReader reader(){if(reader==null)reader=new NameReader();return reader;}
+ private void refresh(){}
 }
 final class RealmReminders {
  static boolean failure(Main a,int side,String job,String reason,boolean continued){
@@ -1331,7 +1544,10 @@ final class Tasks {
  RunReport report;
  RealmFlow realm;
  Pairing pair;
- static final class Pairing {boolean current(){return true;}}
+ final class Pairing {
+  final LiveNames.Identity owner=a.names.identity(0),clone=a.names.identity(1);
+  boolean current(){return owner!=null&&clone!=null&&owner==a.names.identity(0)&&clone==a.names.identity(1);}
+ }
  void advanced(long now){}
  boolean running=true,manual,finished,fresh=true;
  int phase=REALM,generation=1;
