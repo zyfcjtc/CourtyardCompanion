@@ -505,8 +505,14 @@ final class DirectStartRegression {
     "stopped and recovered notices use separate account slots");
   check(RealmReminders.failure(a,-1,"结界管理","无法识别角色",false)&&
     !n.posted.title.contains("分身")&&!n.posted.title.contains("本体"),"unknown account stays anonymous");
+  String detail="返回庭院时无法确认本体昵称。寄养提醒已登记。分身寄养尚未检查";
+  check(RealmReminders.failure(a,0,"已寄养，返回庭院",detail,false)&&
+    n.posted.title.equals("本体 · 已寄养，返回庭院异常")&&n.posted.text.contains(detail)&&
+    n.posted.text.contains("已停止")&&n.posted.intent.click.getAction().equals(Keep.CONSOLE)&&
+    n.posted.hidden&&"realm_failure".equals(n.posted.channel),
+    "a confirmed foster result remains visible in a private return failure alert");
   n.deny=true;
-  check(!RealmReminders.failure(a,0,"育成","提示",true)&&n.posts==3,"notification dispatch failure is isolated");
+  check(!RealmReminders.failure(a,0,"育成","提示",true)&&n.posts==4,"notification dispatch failure is isolated");
   check(a.alarm.records.get("sentinel").equals("existing renewal")&&a.alarm.writes==0&&a.auto.calls==0&&a.launches==0,
     "posting and reading failure notices never modify renewals or start a game");
  }

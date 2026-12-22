@@ -116,6 +116,39 @@ final class RealmVisionReplay {
   put("A_INVITE");rv.bind(frame,(m,x,y,w,h)->x==807?"太鼓":"勾玉+5/h");
   expect(!rv.selected(selected),"already active card must not be activated again");
  }
+ private static void roomRewards(RealmVision rv){
+  reset(rv);put("A_HARVEST_EXP",892,154);
+  expect(rv.roomReward()==null,"floating icon without right banner");
+  reset(rv);put("SHI_CARD",891,300);
+  expect(rv.roomReward()==null,"the banner itself is not a reward");
+  for(String key:areas.keySet())if(key.startsWith("A_HARVEST_")||key.equals("CARD_EXP")){
+   reset(rv);put("SHI_CARD",891,300);
+   Point center=put(key,892,154);
+   String chosen=rv.roomReward();
+   expect((key.equals("CARD_EXP")?"A_HARVEST_EXP":key).equals(chosen),"specific reward "+key);
+   Point p=rv.find(chosen);
+   expect(p!=null&&Math.abs(center.x-p.x)<=4&&Math.abs(center.y-p.y)<=4,"reward center "+key);
+  }
+  for(String flag:new String[]{"SHI_CARD","SHI_CARD_1","SHI_CARD_2","SHI_CARD_3"}){
+   reset(rv);put(flag,891,300);put("CARD_EXP",889,151);
+   expect(rv.has("A_HARVEST_EXP")&&rv.has("CARD_EXP")&&"A_HARVEST_EXP".equals(rv.roomReward()),
+      "two overlapping gold box templates above "+flag);
+  }
+  for(int[] xy:new int[][]{{803,155},{944,155},{893,92},{893,235}}){
+   reset(rv);put("SHI_CARD",891,300);put("A_HARVEST_KAIKO_6",xy[0],xy[1]);
+   expect(rv.has("A_HARVEST_KAIKO_6")&&rv.roomReward()==null,"misaligned icon "+Arrays.toString(xy));
+  }
+  for(String other:new String[]{"A_HARVEST_KAIKO_6","A_HARVEST_FISH_6"}){
+   reset(rv);put("SHI_CARD",891,300);
+   put("A_HARVEST_KAIKO_6",871,155);put(other,917,155);
+   expect(rv.has("A_HARVEST_KAIKO_6")&&rv.has(other)&&rv.roomReward()==null,
+      "two distinct icons at the same height "+other);
+  }
+  reset(rv);put("SHI_CARD",891,300);
+  put("A_HARVEST_FISH_6",894,131);put("CARD_EXP",889,175);
+  expect(rv.has("A_HARVEST_FISH_6")&&rv.has("CARD_EXP")&&rv.roomReward()==null,
+     "a gold box cannot mask a conflicting fish");
+ }
  private static void expiredRewards(RealmVision rv)throws Exception{
   reset(rv);put("A_CHECK_CARD");put("A_INVITE");put("A_DEMOUNT");
   box(694,353,81,6,new Scalar(240,121,28));
@@ -263,6 +296,131 @@ final class RealmVisionReplay {
   roster(rv,levels);
   expect(rv.emptyMask()==-1&&rv.maxTarget(2)==null,"guest realm cannot be edited");
  }
+ private static void placedLevelOne(RealmVision rv)throws Exception{
+  reset(rv);put("RS_RECORDS_SHIKI");put("UI_BACK_BLUE");put("RS_N_SELECTED");
+  for(int slot=2;slot<=6;slot++)put("RS_EMPTY_"+slot);
+  draw(58,242,false,2);draw(160,489,false,2);
+  String[] reads={null,null,null,"1","1",null};
+  RealmVision.Text ocr=(m,x,y,w,h)->{
+   if(x==617)return y==28?"寄":y==53?"养":y==77?"记":y==99?"录":null;
+   if(x==58&&y==244&&w==24&&h==20)return reads[0];
+   if(x==58&&y==243&&w==23&&h==19)return reads[1];
+   if(x==61&&y==245&&w==18&&h==18)return reads[2];
+   if(x==60&&y==243&&w==20&&h==20)return reads[3];
+   if(x==62&&y==244&&w==16&&h==20)return reads[4];
+   if(x==58&&y==246&&w==24&&h==16)return reads[5];
+   return null;
+  };
+  String[] ids=new String[2];
+  for(int i=0;i<2;i++){
+   String level=Integer.toString(i+1);
+   roster(rv,(m,x,y,w,h)->x==160?level:ocr.read(m,x,y,w,h));
+   ids[i]=rv.candidateId(rv.candidate(0,0));
+   expect(ids[i]!=null,"regular lower roster evidence for level "+level);
+  }
+  roster(rv,ocr);
+  expect(rv.emptyMask()==62&&rv.placed(0,0,ids[0]),"two narrow reads verify level 1 in the first occupied slot");
+  for(int i=3;i<=4;i++)for(String other:new String[]{null,"2"}){
+   reads[i]=other;roster(rv,ocr);
+   expect(!rv.placed(0,0,ids[0]),"both narrow reads must identify 1");
+   reads[i]="1";
+  }
+  reads[3]=reads[4]="2";roster(rv,ocr);
+  expect(!rv.placed(0,0,ids[1]),"matching narrow reads cannot establish another digit");
+  reads[3]=reads[4]="1";
+  reads[5]="11";roster(rv,ocr);
+  expect(!rv.placed(0,0,ids[0]),"a wide reading of 11 vetoes two narrow readings of 1");
+  reads[5]=null;
+  for(int i=0;i<3;i++){
+   reads[i]="2";roster(rv,ocr);
+   expect(!rv.placed(0,0,ids[0]),"a conflicting normal crop blocks the narrow fallback "+i);
+   reads[i]=null;
+  }
+  face(58,242,true);roster(rv,ocr);
+  expect(!rv.placed(0,0,ids[0]),"matching level 1 reads cannot replace portrait evidence");
+  roster(rv,(m,x,y,w,h)->(x==162&&y==490&&w==20&&h==20||x==164&&y==491&&w==16&&h==20)
+     ?"1":ocr.read(m,x,y,w,h));
+  expect(rv.rosterId(0)!=null&&rv.candidate(0,0)==null&&rv.candidate(0,1)==null,
+     "placement-only level fallback cannot authorize automatic or fixed lower roster selection");
+ }
+ private static void weakMaxBadge(RealmVision rv)throws Exception{
+  reset(rv);put("RS_RECORDS_SHIKI");put("UI_BACK_BLUE");put("RS_N_SELECTED");
+  for(int slot:new int[]{2,4,5,6})put("RS_EMPTY_"+slot);
+  Point strong=put("RS_LEVEL_MAX",58,244);
+  int x=485;
+  draw(x,242,false,2);
+  Point weak=put("RS_LEVEL_MAX",x,244);
+  // A narrow occlusion on the pinned badge scores about .836 on the third slot.
+  box(x+3,249,3,13,Scalar.all(0));
+  String[] readings={"满","满"};
+  RealmVision.Text ocr=(m,a,b,w,h)->{
+   if(a==617)return b==28?"寄":b==53?"养":b==77?"记":b==99?"录":null;
+   if(a==weak.x-10&&b==weak.y-10&&w==20&&h==20)return readings[0];
+   if(a==weak.x-13&&b==weak.y-13&&w==26&&h==26)return readings[1];
+   return null;
+  };
+  rv.bind(frame,ocr);
+  expect(rv.fullLevelMask()==5&&rv.emptyMask()==58&&strong.equals(rv.maxTarget(0))&&weak.equals(rv.maxTarget(2)),
+    "two centered reads and two hooks support a warm, partly obscured max badge");
+  for(int i=0;i<2;i++)for(String other:new String[]{null,"20","满级"}){
+   readings[i]=other;rv.bind(frame,ocr);
+   expect(rv.fullLevelMask()==-1&&rv.emptyMask()==-1&&rv.maxTarget(0)==null&&rv.maxTarget(2)==null,
+     "one missing or conflicting max reading invalidates the entire row "+i+" "+other);
+   readings[i]="满";
+  }
+  box(x+25,407,15,9,Scalar.all(0));rv.bind(frame,ocr);
+  expect(rv.fullLevelMask()==-1&&rv.maxTarget(2)==null,"weak max requires at least two hooks at that slot");
+  draw(x,242,false,2);
+  Mat badge=frame.submat(new Rect(x,244,23,21));
+  try{Core.add(badge,new Scalar(0,0,72),badge);}finally{badge.release();}
+  rv.bind(frame,ocr);
+  expect(rv.fullLevelMask()==-1&&rv.maxTarget(2)==null,"cold badge cannot be authorized by two OCR reads");
+  put("RS_LEVEL_MAX",x,244);
+  box(x,244,11,10,Scalar.all(0)); // Still a template hit, but only about .810.
+  rv.bind(frame,ocr);
+  expect(rv.fullLevelMask()==-1&&rv.maxTarget(2)==null,"a low score cannot be rescued by matching text");
+ }
+ private static void shiftedCandidate(RealmVision rv)throws Exception{
+  RealmVision.Text ocr=(m,x,y,w,h)->y==28?"寄":y==53?"养":y==77?"记":y==99?"录":"11";
+  String[] ids=new String[2];
+  for(int i=0;i<2;i++){
+   reset(rv);put("RS_RECORDS_SHIKI");put("UI_BACK_BLUE");put("RS_N_SELECTED");
+   int y=i==0?489:500;
+   draw(160,y,false,2);
+   // Y700 moves the roster down 11 px after removal. Vary one channel
+   // in five of the 13 x 11 tiles by a single quantisation step.
+   if(i==1)for(int col=0;col<5;col++){
+    Mat tile=frame.submat(new Rect(173+13*col,y+37,13,11));
+    try{Core.add(tile,new Scalar(col%2==0?8:-8,0,0),tile);}finally{tile.release();}
+   }
+   roster(rv,ocr);
+   Point p=rv.candidate(0,0);
+   ids[i]=rv.candidateId(p);
+   expect(new Point(213,y+86).equals(p)&&ids[i]!=null&&ids[i].length()==93&&ids[i].startsWith("0L2"),
+      "level 11 two-hook N candidate at "+y);
+  }
+  String before=ids[0],after=ids[1];
+  int changed=0;
+  for(int i=3;i<before.length();i++)if(before.charAt(i)!=after.charAt(i))changed++;
+  expect(changed==5&&RealmVision.sameCandidate(0,before,after),"five rounded channels after the roster shifts");
+  expect(!RealmVision.sameCandidate(1,before,after),"different category requested");
+  for(String prefix:new String[]{"1L2","0M2","0L3"})
+   expect(!RealmVision.sameCandidate(0,before,prefix+after.substring(3)),"different candidate details "+prefix);
+  face(160,500,true);roster(rv,ocr);
+  String other=rv.candidateId(rv.candidate(0,0));
+  expect(other!=null&&!RealmVision.sameCandidate(0,before,other),"another portrait with the same level and hooks");
+  for(String invalid:new String[]{null,after.substring(0,92),after+"A"})
+   expect(!RealmVision.sameCandidate(0,before,invalid)&&!RealmVision.sameCandidate(0,invalid,before),
+      "incomplete or oversized candidate evidence");
+  char[] noisy=before.toCharArray();
+  noisy[92]+=2;
+  expect(!RealmVision.sameCandidate(0,before,new String(noisy)),"one channel changed by two steps");
+  noisy=before.toCharArray();
+  for(int i=3;i<18;i++)noisy[i]++;
+  expect(RealmVision.sameCandidate(0,before,new String(noisy)),"at most fifteen rounded channels");
+  noisy[18]++;
+  expect(!RealmVision.sameCandidate(0,before,new String(noisy)),"sixteen rounded channels exceed the limit");
+ }
  private static void occupancy(RealmVision rv)throws Exception{
   reset(rv);put("RS_MATERIAL_SELECTED");put("U_ADD_2");
   for(int i=0;i<7;i++)draw(160+i*135,489,false,2);
@@ -328,7 +486,8 @@ final class RealmVisionReplay {
  private static void narrowRosterCounter(RealmVision rv)throws Exception{
   reset(rv);put("RS_N_SELECTED");put("U_ADD_1");
   for(int i=0;i<4;i++)draw(160+135*i,489,false,2);
-  String[] counts={"0/62",null,"0/62"};
+  String[] counts={"0/62",null,null,"0/62"};
+  int[] narrowReads={0};
   RealmVision.Text ocr=(m,x,y,w,h)->{
    if(x==479)return "乙的结界";
    if(x==617){
@@ -338,25 +497,45 @@ final class RealmVisionReplay {
     if(y==99)return "录";
    }
    if(x==1051)return counts[0];
-   if(x==1050||x==1048)return counts[1];
-   if(x==1056&&y==677&&w==82&&h==29)return counts[2];
+   if(x==1050)return counts[1];
+   if(x==1048)return counts[2];
+   if(x==1056&&y==677&&w==82&&h==29){narrowReads[0]++;return counts[3];}
    return x<565?"17":"1";
   };
   rv.bind(frame,ocr);
   expect(new Point(618,575).equals(rv.candidate(0,0)),"narrow counter independently confirms 0/62");
-  counts[2]="1/62";rv.bind(frame,ocr);
+  counts[3]="1/62";rv.bind(frame,ocr);
   expect(rv.candidate(0,0)==null,"conflicting narrow read must block a tap");
-  counts[2]="0/62";counts[1]="1/62";rv.bind(frame,ocr);
+  counts[3]="0/62";counts[1]="1/62";rv.bind(frame,ocr);
   expect(rv.candidate(0,0)==null,"do not override a conflicting secondary read");
-  counts[1]=counts[2]=null;rv.bind(frame,ocr);
+  counts[1]=counts[3]=null;rv.bind(frame,ocr);
   expect(rv.candidate(0,0)==null,"one read cannot authorize a tap");
-  counts[2]="0/62";
+  counts[3]="0/62";
   reset(rv);put("RS_N_SELECTED");put("U_ADD_2");draw(160,489,false,2);
   rv.bind(frame,ocr);
   expect(new Point(213,575).equals(rv.candidate(0,0)),"narrow counter works for either guest slot");
   reset(rv);put("RS_RECORDS_SHIKI");put("UI_BACK_BLUE");put("RS_N_SELECTED");draw(160,489,false,2);
+  counts[0]=counts[3]="0/56";narrowReads[0]=0;
   rv.bind(frame,ocr);
-  expect(rv.ownNursery()&&rv.candidate(0,0)==null&&rv.rosterId(0)==null,"foster fallback must not enable home training");
+  expect(rv.ownNursery()&&new Point(213,575).equals(rv.candidate(0,0))&&
+    "0/0/56/160,489".equals(rv.rosterId(0))&&narrowReads[0]==1,"verified home roster with short 0/56 counter");
+  for(String other:new String[]{null,"0/62","1/56"}){
+   counts[3]=other;rv.bind(frame,ocr);
+   expect(rv.candidate(0,0)==null&&rv.rosterId(0)==null,"home narrow read missing or inconsistent "+other);
+  }
+  counts[3]="0/56";narrowReads[0]=0;
+  for(int i=1;i<=2;i++){
+   counts[i]="0/62";rv.bind(frame,ocr);
+   expect(rv.candidate(0,0)==null&&rv.rosterId(0)==null&&narrowReads[0]==0,
+     "never override a conflicting home count from crop "+i);
+   counts[i]=null;
+  }
+  counts[0]="0/5?";rv.bind(frame,ocr);
+  expect(rv.rosterId(0)==null&&rv.candidate(0,0)==null&&narrowReads[0]==0,"invalid first count forbids narrow fallback");
+  counts[0]="0/56";
+  reset(rv);put("RS_N_SELECTED");draw(160,489,false,2);rv.bind(frame,ocr);
+  expect(rv.rosterId(0)==null&&rv.candidate(0,0)==null&&narrowReads[0]==0,
+    "no narrow fallback outside a verified home or guest roster");
  }
  private static void scroll(RealmVision rv)throws Exception{
   reset(rv);put("RS_N_SELECTED");put("U_ADD_1");
@@ -577,8 +756,8 @@ final class RealmVisionReplay {
   }
   frame=new Mat(720,1280,CvType.CV_8UC3);
   try(RealmVision rv=new RealmVision(name->new FileInputStream(DIR+name))){
-   templates(rv);inventory(rv);expiredRewards(rv);friends(rv);filters(rv);lists(rv);nursery(rv);occupancy(rv);scroll(rv);narrowRosterCounter(rv);
-   fosterPriority(rv);badgeText(rv);
+   templates(rv);inventory(rv);roomRewards(rv);expiredRewards(rv);friends(rv);filters(rv);lists(rv);nursery(rv);occupancy(rv);scroll(rv);narrowRosterCounter(rv);
+   fosterPriority(rv);badgeText(rv);weakMaxBadge(rv);shiftedCandidate(rv);placedLevelOne(rv);
    levels(rv);prompts(rv);foster(rv);clocks(rv);
   }finally{frame.release();}
   System.out.println("RealmVision: "+areas.size()+" pinned templates, "+checks+" checks (synthetic scenes and scripted OCR)");

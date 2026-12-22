@@ -111,27 +111,54 @@ final class RealmVision implements AutoCloseable {
   "A_HARVEST_EXP","A_HARVEST_FISH4","A_HARVEST_FISH_3","A_HARVEST_FISH_6",
   "A_HARVEST_KAIKO_3","A_HARVEST_KAIKO_4","A_HARVEST_KAIKO_6","A_HARVEST_MOON_3","CARD_EXP"
  };
+ // The right banner opens the card page. Only its separate floating icon
+ // can collect earnings. A gold box can remain visible after collection.
+ String roomReward(){
+  Point flag=find("SHI_CARD");
+  if(flag==null)return null;
+  List<Hit> hits=new ArrayList<>(2);
+  for(String key:HARVEST){
+   Template t=templates.get(key);
+   scan(key,t.area,hits,t,false);
+   if(hits.size()>2)return null;
+  }
+  if(hits.isEmpty())return null;
+  Hit first=hits.get(0);
+  for(Hit hit:hits){
+   // Y700: the box is about 10 px right and 150 px above the banner
+   // lettering. Skins crop the lettering at slightly different heights.
+   if(Math.abs(hit.x-flag.x-10)>24||Math.abs(hit.y-flag.y+150)>28)return null;
+   // The two pinned crops of the same box differ by (1,3) in center.
+   if(hit!=first&&(!first.key.equals("A_HARVEST_EXP")||!hit.key.equals("CARD_EXP")||
+       Math.abs(hit.x-first.x)>4||Math.abs(hit.y-first.y)>4))return null;
+  }
+  found.put(first.key,new Point(first.x,first.y));
+  return first.key;
+ }
  private Hit one(String key,Rect area){return scan(key,area,null);}
- // Card rows repeat. Suppress only neighbouring peaks in the same row, never pixels in the screenshot.
  private Hit scan(String key,Rect area,List<Hit> rows){
   Template t=templates.get(key);
   if(t==null)throw new IllegalArgumentException("未知结界模板 "+key);
-  return scan(key,area==null?t.area:area,rows,t);
+  return scan(key,area==null?t.area:area,rows,t,true);
  }
- private Hit scan(String key,Rect area,List<Hit> rows,Template t){
+ private Hit scan(String key,Rect area,List<Hit> rows,Template t,boolean byRow){
   Mat window=frame.submat(area);
   try{Imgproc.matchTemplate(window,t.rgb,scores,Imgproc.TM_CCOEFF_NORMED);}
   finally{window.release();}
   for(int i=0;i<6;i++){
    Core.MinMaxLocResult r=Core.minMaxLoc(scores);
    if(!(r.maxVal>=t.min))break;
-   int top=(int)r.maxLoc.y;
-   Rect box=new Rect(area.x+(int)r.maxLoc.x,area.y+top,t.rgb.cols(),t.rgb.rows());
+   int left=(int)r.maxLoc.x,top=(int)r.maxLoc.y;
+   Rect box=new Rect(area.x+left,area.y+top,t.rgb.cols(),t.rgb.rows());
    if(!buttonColor(key,box))break;
    Hit hit=new Hit(key,box,r.maxVal);
    if(rows==null)return hit;
    rows.add(hit);
-   Mat band=scores.rowRange(Math.max(0,top-40),Math.min(scores.rows(),top+41));
+   // Card lists have one entry per row. For hall rewards preserve any
+   // competing match, including a second copy at the same height.
+   Mat band=byRow?scores.rowRange(Math.max(0,top-40),Math.min(scores.rows(),top+41)):
+     scores.submat(Math.max(0,top-4),Math.min(scores.rows(),top+5),
+       Math.max(0,left-4),Math.min(scores.cols(),left+5));
    try{band.setTo(Scalar.all(-1));}finally{band.release();}
   }
   return null;
@@ -253,7 +280,7 @@ final class RealmVision implements AutoCloseable {
   Template base=templates.get(key);
   Mat art=base.rgb.submat(new Rect(8,0,76,44));
   List<Hit> hits=new ArrayList<>();
-  try{scan(key,base.area,hits,new Template(art,base.area,.91));}finally{art.release();}
+  try{scan(key,base.area,hits,new Template(art,base.area,.91),true);}finally{art.release();}
   rows:for(Hit h:hits){
    int y=h.y+3;
    if(y<191||y>604||Math.abs(h.x-236)>4)continue;
@@ -429,9 +456,10 @@ final class RealmVision implements AutoCloseable {
   checkedPage=true;noCounter=false;
   String count=read(1051,675,89,32),other=read(1050,679,92,26);
   if(other.isEmpty())other=read(1048,676,98,32);
-  // On a friend's roster the wider crops can both miss a short count (0/62).
-  // Retry only a missing second read. A conflicting count must still block selection.
-  if(other.isEmpty()&&PAGE.matcher(count).matches()&&guestSlotOpen())other=read(1056,677,82,29);
+  // Both home and guest rosters can lose a short second reading (0/56).
+  // A conflicting count is never replaced by a third crop.
+  if(other.isEmpty()&&PAGE.matcher(count).matches()&&(guestSlotOpen()||ownNursery()))
+   other=read(1056,677,82,29);
   noCounter=count.isEmpty()&&other.isEmpty();
   if(noCounter){
    // Some rosters have no counter. An aligned visible card can still be
@@ -507,6 +535,17 @@ final class RealmVision implements AutoCloseable {
  String candidateId(Point p){
   return p!=null&&p.equals(candidatePoint)?candidateProof:null;
  }
+ // Removing a max-level occupant can shift the roster vertically by 11 px.
+ // At the same scale only tolerate sparse rounding at quantisation boundaries.
+ static boolean sameCandidate(int cat,String before,String after){
+  if(!sameCard(cat,before,after))return false;
+  int changed=0;
+  for(int i=3;i<before.length();i++){
+   int d=Math.abs(before.charAt(i)-after.charAt(i));
+   if(d>1||d!=0&&++changed>TILE_BYTES/6)return false;
+  }
+  return true;
+ }
 
  // The cyan 育 badge has a bright centre. The blue daruma's artwork can
  // also contain cyan pixels. The 寄 and 补 badges have separate positions.
@@ -541,6 +580,13 @@ final class RealmVision implements AutoCloseable {
   // Thin digits can disappear into the gold diamond. Retry empty crops
   // only. Two conflicting readings are always a veto.
   if(raw.isEmpty())raw=read(x+3,y+3,18,18);
+  // In an occupied upper slot the thin "1" can disappear in the usual
+  // crops. Only retry that digit for placement verification, never selection.
+  if(y==242&&raw.isEmpty()&&second.isEmpty()){
+   String wide=read(x,y+4,24,16);
+   if(!wide.isEmpty()&&!"1".equals(wide))return UNKNOWN;
+   return "1".equals(read(x+2,y+1,20,20))&&"1".equals(read(x+4,y+2,16,20))?1:UNKNOWN;
+  }
   if(second.isEmpty())second=raw.length()==1?read(x+4,y+2,16,20):read(x,y+4,24,16);
   return LEVEL.matcher(raw).matches()&&raw.equals(second)?Integer.parseInt(raw):UNKNOWN;
  }
@@ -572,7 +618,7 @@ final class RealmVision implements AutoCloseable {
   }finally{tile.release();cut.release();}
  }
  private static boolean sameCard(int cat,String before,String after){
-  if(before==null||after==null||before.length()!=TILE_BYTES+3||
+  if(before==null||after==null||before.length()!=TILE_BYTES+3||after.length()!=before.length()||
     before.charAt(0)!='0'+cat||!before.regionMatches(0,after,0,3))return false;
   int delta=0,large=0;
   for(int i=3;i<after.length();i++){
@@ -601,7 +647,12 @@ final class RealmVision implements AutoCloseable {
    Hit badge=one("RS_LEVEL_MAX",new Rect(x-9,238,48,39));
    if(badge!=null){
     double[] rgb=mean(badge.x-9,badge.y-9,18,18);
-    if(vacant||badge.score<.86||rgb[0]<86||rgb[0]-rgb[2]<55)return;
+    if(vacant||rgb[0]<86||rgb[0]-rgb[2]<55)return;
+    // Subpixel shifts of the gold diamond vary by slot. A weaker match
+    // needs a real occupied card and two full-level readings before removal.
+    if(badge.score<.86&&(badge.score<.82||hooks(x+15,409)<2||
+        !"满".equals(read(badge.x-10,badge.y-10,20,20))||
+        !"满".equals(read(badge.x-13,badge.y-13,26,26))))return;
     maxPoints[i]=new Point(badge.x,badge.y);
     fullBits|=1<<i;
    }else if(vacant)emptyBits|=1<<i;

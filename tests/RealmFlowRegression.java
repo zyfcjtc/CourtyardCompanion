@@ -88,8 +88,15 @@ final class RealmFlowRegression {
    views[i]=room();tap(i,"YARD_TREE");
    views[i]=yard();
   }
+  void cardToNursery(int i)throws Exception{
+   tap(i,"UI_BACK_RED");
+   views[i]=room();tap(i,"SHI_GROWN");
+  }
   void friends(int side)throws Exception{
    enter(side,true);
+   openList(side);
+  }
+  void openList(int side)throws Exception{
    views[side]=nursery("UTILIZE_ADD");
    tap(side,"UTILIZE_ADD");
   }
@@ -119,16 +126,15 @@ final class RealmFlowRegression {
    try(Rig r=new Rig(p,request)){
     if(!fosterDue){
      r.enter(1,false);
-     Screen active=activeCard();active.cardSeconds=7200;r.only(1,active,2);r.back(1,false);
-    }
-    r.enter(1,true);
+     Screen active=activeCard();active.cardSeconds=7200;r.only(1,active,2);r.cardToNursery(1);
+    }else r.enter(1,true);
     r.only(1,nursery("UTILIZE_ADD"),2);
     check(r.t.report.has(1,FOSTER_SKIP)&&r.t.a.last.contains("指定格")&&r.t.a.cancels==0,
       "renewal must skip unbound fixed slots without consuming another timer");
-    r.back(1,true);
-    r.enter(1,true);r.only(1,home(0,0,"RS_N_SELECTED"),2);r.back(1,true);
+    r.only(1,home(0,0,"RS_N_SELECTED"),2);r.back(1,true);
     r.waitFor(()->r.t.finished);
-    check(r.t.report.has(1,GROW_SKIP)&&r.t.report.renewalReady(),"skip only the unverified fixed slot");
+    check(r.t.report.has(1,GROW_SKIP)&&r.t.report.renewalReady()&&r.t.inputs.size()==(fosterDue?5:7),
+      "skip only the unverified fixed slot and keep the same home roster");
    }
   }
  }
@@ -144,9 +150,9 @@ final class RealmFlowRegression {
     if(fromCard){
      r.t.a.sibling=previous;
      r.enter(1,false);
-     Screen active=activeCard();active.cardSeconds=7200;r.only(1,active,2);r.back(1,false);
-    }
-    visit(r);Screen selected=visitor("甲");
+     Screen active=activeCard();active.cardSeconds=7200;r.only(1,active,2);r.cardToNursery(1);
+    }else r.enter(1,true);
+    visitFromNursery(r);Screen selected=visitor("甲");
     selected.portrait=changed?portrait.substring(0,92)+"S":"0L2"+portrait.substring(3);
     r.only(1,selected,1);
     if(changed){
@@ -221,8 +227,11 @@ final class RealmFlowRegression {
     Screen active=activeCard();active.cardSeconds=65000;r.only(i,active,2);r.back(i,false);
    }
    r.enter(0,true);
-   Screen occupied=nursery();occupied.fosterSeconds=21455;r.only(0,occupied,2);r.back(0,true);
-   check(r.t.a.reminders.size()==3&&r.t.report.has(0,FOSTER_ACTIVE),"owner timer registered before returning");
+   Screen occupied=nursery();occupied.fosterSeconds=21455;r.only(0,occupied,2);
+   check(r.t.a.reminders.size()==3&&r.t.report.has(0,FOSTER_ACTIVE),"owner timer registered before training");
+   r.only(0,home(0,0,"RS_N_SELECTED"),2);r.back(0,true);
+   check(r.t.report.has(0,GROW_SKIP)&&!r.t.report.has(1,FOSTER_ACTIVE),
+     "complete owner training before switching accounts");
    LiveNames.Identity owner=r.t.a.names.identity(0);
    Screen back=r.views[0];
    back.glyph=1;r.only(0,back,1); // One distorted frame, even though OCR would read the same name.
@@ -230,12 +239,10 @@ final class RealmFlowRegression {
    check(r.t.running&&owner==r.t.a.names.identity(0)&&r.views[0].nameReads.equals(Arrays.asList(false,true)),
      "recheck the original identity on two independent readings");
    r.enter(1,true);
-   Screen clone=nursery();clone.fosterSeconds=21560;r.only(1,clone,2);r.back(1,true);
-   for(int i=0;i<2;i++){
-    r.enter(i,true);r.only(i,home(0,0,"RS_N_SELECTED"),2);r.back(i,true);
-   }
+   Screen clone=nursery();clone.fosterSeconds=21560;r.only(1,clone,2);
+   r.only(1,home(0,0,"RS_N_SELECTED"),2);r.back(1,true);
    r.waitFor(()->r.t.finished);
-   check(r.t.inputs.size()==30&&r.t.a.alerts.isEmpty()&&r.t.a.cancels==0&&
+   check(r.t.inputs.size()==20&&r.t.a.alerts.isEmpty()&&r.t.a.cancels==0&&
       r.t.a.reminders.equals(Arrays.asList("0:甲:false:65000000","1:乙:false:65000000",
         "0:甲:true:21455000","1:乙:true:21560000"))&&r.t.report.has(1,FOSTER_ACTIVE)&&
       r.t.report.has(0,GROW_SKIP)&&r.t.report.has(1,GROW_SKIP),
@@ -491,6 +498,47 @@ final class RealmFlowRegression {
      "only the clone receives a new drum and one reminder");
   }
  }
+ static void rewardsOnEntry()throws Exception{
+  String box="A_HARVEST_EXP",fish="A_HARVEST_FISH_6";
+  try(Rig r=new Rig(plan(foster,true,true),null)){
+   for(int i=0;i<2;i++){
+    String icon=i==0?box:fish;
+    r.tap(i,"MAIN_GOTO_GUILD");r.views[i]=screen("CHECK_GUILD","GUILD_REALM");r.tap(i,"GUILD_REALM");
+    Screen guest=harvestHall(icon);guest.owner="其他";r.only(i,guest,3);
+    r.only(i,screen("SHI_CARD","SHI_GROWN",icon),3);
+    Screen hall=harvestHall(icon);r.only(i,hall,1);
+    for(String block:new String[]{"BLOCKED","UI_CONFIRM","UI_REWARD","U_CIRCLE_ALTERNATE","RS_N"}){
+     r.only(i,screen("SHI_CARD","SHI_GROWN","YARD_TREE",icon,block),2);
+     r.only(i,hall,1);
+    }
+    r.only(i,harvestHall(i==0?fish:box),1);
+    r.only(i,hall,1);r.tap(i,icon);
+    // The gold chest can remain in place after the floating receipt.
+    r.tap(i,"SHI_GROWN");
+    Screen active=nursery();active.fosterSeconds=7200;r.only(i,active,2);
+    r.tap(i,"UI_BACK_BLUE");r.views[i]=hall;r.tap(i,"YARD_TREE");r.views[i]=yard();
+    check(Collections.frequency(r.t.inputs,i+":"+icon)==1&&!r.t.inputs.contains(i+":SHI_CARD"),
+       "only one reward attempt in this visit, no extra card operations");
+   }
+   r.waitFor(()->r.t.finished);
+   check(r.t.a.reminders.size()==2&&r.t.a.cancels==0,"only foster timers scheduled");
+  }
+  try(Rig r=new Rig(card)){
+   r.tap(0,"MAIN_GOTO_GUILD");r.views[0]=screen("CHECK_GUILD","GUILD_REALM");r.tap(0,"GUILD_REALM");
+   r.views[0]=harvestHall(box);r.tap(0,"SHI_CARD");
+   Screen active=activeCard();active.cardSeconds=3600;r.only(0,active,2);
+   r.tap(0,"UI_BACK_RED");r.views[0]=harvestHall(box);r.tap(0,box);
+   r.tap(0,"YARD_TREE");r.views[0]=yard();r.waitFor(()->r.t.finished);
+   check(r.t.report.has(0,CARD_ACTIVE)&&r.t.a.reminders.equals(Collections.singletonList("0:甲:false:3600000")),
+     "an active reward preserves the confirmed countdown");
+  }
+  try(Rig r=new Rig(foster)){
+   r.tap(0,"MAIN_GOTO_GUILD");r.views[0]=screen("CHECK_GUILD","GUILD_REALM");r.tap(0,"GUILD_REALM");
+   r.views[0]=harvestHall(box);r.tap(0,box);
+   r.flow.recognitionFailed(r.now);r.tap(0,"YARD_TREE");
+   check(Collections.frequency(r.t.inputs,"0:"+box)==1,"no re-claim during recovery");
+  }
+ }
  static void expiredRenewal()throws Exception{
   RealmOptions.Rule six=new RealmOptions.Rule(RealmOptions.TAIKO_ONLY,6,true);
   RunPlan p=plan(new RealmOptions.Side(six,null,RealmOptions.PEER),true,true);
@@ -562,18 +610,17 @@ final class RealmFlowRegression {
    r.only(1,active,1);
    check(!r.t.report.has(1,CARD_SET)&&r.t.a.reminders.isEmpty(),"one timer cannot renew");
    active.cardSeconds--;r.only(1,active,1);
-   r.back(1,false);
+   r.cardToNursery(1);
    check(r.t.inputs.size()==8&&r.t.report.has(1,CARD_SET)&&
      r.t.a.reminders.equals(Collections.singletonList("1:乙:false:28699000")),
      "activate one card and refresh its alarm before starting foster");
-   r.enter(1,true);
    Screen ongoing=nursery();ongoing.fosterSeconds=7200;
    r.only(1,ongoing,1);check(!r.t.report.has(1,FOSTER_ACTIVE),"the next timer needs fresh proof");
-   r.only(1,ongoing,1);r.back(1,true);
+   r.only(1,ongoing,1);
    check(!r.t.report.renewalReady(),"two active timers do not complete enabled training");
-   r.enter(1,true);r.only(1,home(0,0,"RS_SR_SELECTED"),2);r.back(1,true);
+   r.only(1,home(0,0,"RS_SR_SELECTED"),2);r.back(1,true);
    r.waitFor(()->r.t.finished);
-   check(r.t.report.renewalReady()&&r.t.inputs.size()==18&&r.t.report.has(1,FOSTER_ACTIVE)&&!r.t.report.has(1,FOSTER_SET)&&
+   check(r.t.report.renewalReady()&&r.t.inputs.size()==10&&r.t.report.has(1,FOSTER_ACTIVE)&&!r.t.report.has(1,FOSTER_SET)&&
      r.t.report.has(1,GROW_SKIP)&&r.t.a.reminders.equals(Arrays.asList("1:乙:false:28699000","1:乙:true:7200000")),
      "the card commit does not leak into an already active foster or the subsequent home check");
   }
@@ -648,10 +695,64 @@ final class RealmFlowRegression {
   view.own=false;view.owner=name;return view;
  }
  static void visit(Rig r)throws Exception{
-  r.friends(1);
+  r.enter(1,true);visitFromNursery(r);
+ }
+ static void visitFromNursery(Rig r)throws Exception{
+  r.openList(1);
   Screen list=friendList();r.views[1]=list;r.tap(1,"580,325");
   list.selected=true;list.amount=7;
   r.only(1,list,3);r.tap(1,"U_ENTER_REALM");
+ }
+ static void fosterReturnNotices()throws Exception{
+  RunPlan p=plan(peer,true,true);
+  try(Rig r=new Rig(p,null)){
+   r.friends(0);r.views[0]=page("local",false,"乙",0,60);r.tap(0,"U_ENTER_REALM");
+   r.views[0]=visitor("乙");r.tap(0,"CANDIDATE");
+   Screen prompt=screen("U_CONFIRM_SMALL","FOSTER_OK");prompt.owner="乙";
+   r.views[0]=prompt;r.tap(0,"FOSTER_OK");
+   Screen active=nursery();active.fosterSeconds=21599;r.only(0,active,2);r.back(0,true);
+   r.t.a.notify=false; // Failure notification refused after the renewal was scheduled.
+   r.views[0].glyph=-1;r.quiet(30);
+   check(!r.t.running&&r.t.report.has(0,FOSTER_SET)&&!r.t.report.has(1,FOSTER_SET)&&
+     r.t.a.reminders.equals(Collections.singletonList("0:甲:true:21599000"))&&r.t.a.cancels==0,
+     "a failed return keeps the confirmed placement and alarm");
+   check(r.t.a.last.contains("本体已寄养")&&r.t.a.last.contains("返回庭院时无法确认本体昵称")&&
+     r.t.a.last.contains("寄养提醒已登记")&&r.t.a.last.contains("本次异常通知未送出")&&
+     r.t.a.alerts.equals(Collections.singletonList("0:已寄养，返回庭院:false"))&&
+     r.t.a.alertReason.contains("寄养提醒已登记")&&r.t.a.alertReason.contains("分身寄养尚未检查"),
+     "show the completed action and unvisited sibling on a failed return: "+r.t.a.last);
+  }
+  try(Rig r=new Rig(p,renewal(p,"乙"))){
+   r.enter(1,true);r.t.a.notify=false;
+   Screen active=nursery();active.fosterSeconds=900;r.only(1,active,2);r.back(1,true);
+   r.t.a.notify=true;r.views[1].glyph=-1;r.quiet(30);
+   check(r.t.report.has(1,NOTIFY_FAILED)&&r.t.a.last.contains("分身寄养中")&&
+     !r.t.a.last.contains("已寄养")&&r.t.a.alertReason.contains("寄养提醒设置失败")&&
+     !r.t.a.alertReason.contains("已登记")&&!r.t.a.alertReason.contains("尚未检查"),
+     "an existing timer is not a new placement or a successful alarm");
+  }
+  try(Rig r=new Rig(p,renewal(p,"乙"))){
+   visit(r);Screen full=nursery();full.own=false;full.owner="甲";full.full=true;
+   r.only(1,full,2);r.back(1,true);r.views[1].glyph=-1;r.quiet(30);
+   check(r.t.report.has(1,FOSTER_SKIP)&&r.t.a.last.contains("分身已跳过寄养")&&
+     !r.t.a.alertReason.contains("寄养提醒")&&!r.t.a.last.contains("已寄养"),
+     "a skipped placement stays skipped when the return fails");
+  }
+  try(Rig r=new Rig(plan(foster,false,false),null)){
+   r.enter(0,true);Screen active=nursery();active.fosterSeconds=900;r.only(0,active,2);
+   r.flow.recognitionFailed(r.now);
+   check(r.t.a.last.contains("本体寄养中")&&r.t.a.last.contains("正在尝试返回庭院"),"recovery preserves receipt");
+   r.views[0]=yard();r.waitFor(()->r.t.finished);
+   check(r.t.a.last.contains("继续日常")&&!r.t.a.alertReason.contains("寄养提醒")&&
+     !r.t.a.alertReason.contains("分身")&&r.t.a.alerts.equals(Collections.singletonList("0:寄养中，返回庭院:true")),
+     "continued daily run must not claim reminders or another account");
+  }
+  try(Rig r=new Rig(p,null)){
+   r.enter(0,true);Screen active=nursery();active.fosterSeconds=900;r.only(0,active,2);r.back(0,true);
+   r.enter(1,true);r.flow.recognitionFailed(r.now);
+   check(r.t.a.last.contains("分身寄养异常")&&!r.t.a.last.contains("寄养中"),
+     "the next job has no return receipt until its own countdown is confirmed");
+  }
  }
  static void foster()throws Exception{
   RunPlan p=plan(peer,true,true);
@@ -673,14 +774,16 @@ final class RealmFlowRegression {
    r.views[1]=wrong;r.quiet(12);
    check(!r.t.report.has(1,FOSTER_SET),"do not confirm in a changed friend's realm");
   }
-  RunPlan combined=plan(both,true,true);
+  RealmOptions.Side train=new RealmOptions.Side(rule,rule,RealmOptions.PEER,
+    RealmOptions.N,0,false,false,RealmOptions.SR,true,false);
+  RunPlan combined=plan(train,true,true);
   RealmDue cardDue=RealmDue.create(combined,1,"乙","甲",false,10000,1000,1000,1).delivered();
   try(Rig r=new Rig(combined,cardDue)){
    r.enter(1,false);
    r.only(1,screen("A_CHECK_CARD","A_DEMOUNT","A_ACTIVATE_YELLOW","UI_BACK_RED"),2);
    check(r.t.report.has(1,CARD_SKIP),"keep the manually selected card and proceed to foster");
-   r.back(1,false);
-   visit(r);
+   r.cardToNursery(1);
+   visitFromNursery(r);
    Screen visit=visitor("甲");
    r.only(1,visit,1);r.tap(1,"CANDIDATE");
    Screen uncertain=screen("U_CONFIRM_SMALL");uncertain.owner="甲";
@@ -701,7 +804,14 @@ final class RealmFlowRegression {
    r.only(1,active,2);
    check(r.t.report.has(1,FOSTER_SET)&&r.t.a.reminders.equals(Collections.singletonList("1:乙:true:21600000")),
       "verified foster and reminder");
+   Screen vacancy=home(1,0,"RS_SR_SELECTED","CANDIDATE");vacancy.portrait="home";
+   r.views[1]=vacancy;r.tap(1,"CANDIDATE");
+   Screen filled=home(0,0,"RS_SR_SELECTED");filled.placed=true;r.only(1,filled,2);
    r.back(1,true);r.waitFor(()->r.t.finished);
+   check(visit.candidateCategory==RealmOptions.N&&vacancy.candidateCategory==RealmOptions.SR&&
+      "home".equals(filled.checkedPortrait)&&r.t.report.has(1,GROW_FILLED)&&r.t.report.renewalReady()&&
+      Collections.frequency(r.t.inputs,"1:SHI_GROWN")==2&&r.t.a.reminders.size()==1,
+      "use the reopened home roster and its own candidate after a confirmed new placement");
   }
  }
  static void noVacancy()throws Exception{
@@ -789,7 +899,7 @@ final class RealmFlowRegression {
   try(Rig r=new Rig(card)){
    r.enter(0,false);r.t.a.notify=false;r.flow.recognitionFailed(r.now);
    r.views[0]=yard();r.waitFor(()->r.t.finished);r.flow.announce(true);
-   check(r.t.inputs.size()==3&&r.t.a.alerts.size()==1&&r.t.a.last.contains("系统通知未送出"),
+   check(r.t.inputs.size()==3&&r.t.a.alerts.size()==1&&r.t.a.last.contains("本次异常通知未送出"),
      "missing notification access never blocks the task or posts twice");
   }
   try(Rig r=new Rig(plan(both,true,true),null)){
@@ -824,8 +934,8 @@ final class RealmFlowRegression {
   try(Rig r=new Rig(p,renewal(p,"乙"))){
    r.enter(1,false);
    Screen active=activeCard();active.cardSeconds=1500;
-   r.only(1,active,2);r.back(1,false);
-   r.enter(1,true);r.now+=46000;r.tick();
+   r.only(1,active,2);r.cardToNursery(1);
+   r.now+=46000;r.tick();
    check(!r.t.realmRecovering&&!r.t.finished&&!r.t.running&&r.t.report.has(1,CARD_ACTIVE)&&
      r.t.a.alerts.equals(Collections.singletonList("1:寄养:false")),
      "a failed second job preserves the first receipt and cannot launch daily tasks");
@@ -1113,12 +1223,15 @@ final class RealmFlowRegression {
    r.tap(0,"MAX_5");r.only(0,filled,3);
    check(!r.t.report.has(0,GROW_REPLACED),"removal is not replacement");
    Screen vacated=home(32,0,"RS_SR_SELECTED","CANDIDATE");
-   vacated.portrait="second";r.only(0,vacated,1);r.tap(0,"CANDIDATE");
+   vacated.portrait="second";r.only(0,vacated,1);
+   vacated.portrait="second-shifted";r.only(0,vacated,1);
+   check(Collections.frequency(r.t.inputs,"0:CANDIDATE")==1,"recheck the shifted card before placement");
+   r.tap(0,"CANDIDATE");
    r.only(0,vacated,3);
    Screen after=home(0,0,"RS_SR_SELECTED");after.placed=true;r.only(0,after,1);
    check(!r.t.report.has(0,GROW_REPLACED),"one post-replacement frame cannot prove success");
    r.waitFor(()->r.t.report.has(0,GROW_REPLACED));
-   check(after.checkedSlot==5&&after.checkedCategory==RealmOptions.SR&&"second".equals(after.checkedPortrait),
+   check(after.checkedSlot==5&&after.checkedCategory==RealmOptions.SR&&"second-shifted".equals(after.checkedPortrait),
      "verify the replacement at the exact newly vacant slot");
    r.back(0,true);r.waitFor(()->r.t.finished);
    check(!r.t.report.has(0,GROW_SKIP)&&r.t.a.reminders.isEmpty()&&
@@ -1144,6 +1257,95 @@ final class RealmFlowRegression {
      "only the clone replaced a max-level occupant");
   }
  }
+ static void sharedVisit()throws Exception{
+  RealmOptions.Side all=new RealmOptions.Side(rule,rule,RealmOptions.FRIENDS,
+    RealmOptions.R,0,false,false,RealmOptions.N,true,true);
+  try(Rig r=new Rig(all)){
+   r.enter(0,false);
+   Screen active=activeCard();active.cardSeconds=7200;r.only(0,active,2);r.tap(0,"UI_BACK_RED");
+   check(r.flow.progress().contains("准备检查寄养"),"do not announce a return between card and foster");
+   r.only(0,room(),1);
+   Screen guest=room();guest.owner="丙";r.only(0,guest,3);
+   r.only(0,screen("SHI_CARD","SHI_GROWN"),3);
+   r.only(0,room(),1);r.tap(0,"SHI_GROWN");
+   int max=63;
+   for(int i=0;i<6;i++){
+    Screen ready=home(0,max,"RS_N_SELECTED","MAX_"+i,"CANDIDATE");
+    ready.portrait="n"+i;ready.fosterSeconds=3600;
+    if(i==0){
+     r.only(0,ready,2);
+     check(r.t.report.has(0,FOSTER_ACTIVE)&&r.t.a.reminders.size()==2,"both timers precede home changes");
+     check(r.flow.progress().contains("准备检查自家育成"),"do not announce a return during the roster handoff");
+     r.only(0,ready,2);
+     check(ready.candidateCategory==-1,"confirm our roster twice before looking for replacements");
+    }
+    r.views[0]=ready;r.tap(0,"MAX_"+i);
+    max^=1<<i;
+    Screen vacant=home(1<<i,max,"RS_N_SELECTED","CANDIDATE");vacant.portrait=ready.portrait;
+    r.views[0]=vacant;r.tap(0,"CANDIDATE");
+    Screen filled=home(0,max,"RS_N_SELECTED");filled.placed=true;r.only(0,filled,2);
+    check(filled.checkedSlot==i&&filled.checkedCategory==RealmOptions.N&&ready.portrait.equals(filled.checkedPortrait),
+       "confirm the new N in each of the six home slots");
+   }
+   r.back(0,true);r.waitFor(()->r.t.finished);
+   check(r.t.inputs.size()==19&&r.t.report.has(0,CARD_ACTIVE)&&r.t.report.has(0,GROW_REPLACED)&&
+     !r.t.report.has(0,GROW_SKIP)&&r.t.a.cancels==0&&
+     r.t.a.reminders.equals(Arrays.asList("0:甲:false:7200000","0:甲:true:3600000")),
+     "one daily visit covers both timers and six replacements");
+  }
+  try(Rig r=new Rig(all)){
+   r.enter(0,false);
+   Screen active=activeCard();active.cardSeconds=7200;r.only(0,active,2);r.tap(0,"UI_BACK_RED");
+   r.only(0,room(),1);r.t.beforeInput=()->r.t.a.slots[0].id++;
+   r.waitFor(()->!r.t.running);
+   check(!r.t.finished&&r.t.inputs.size()==4&&r.t.a.reminders.size()==1&&!r.t.report.has(0,FOSTER_ACTIVE),
+     "check the bound display again at the in-place card to nursery tap");
+  }
+ }
+ static void sharedVisitGuards()throws Exception{
+  RealmOptions.Side side=new RealmOptions.Side(null,rule,RealmOptions.PEER,
+    RealmOptions.N,0,false,false,RealmOptions.N,true,true);
+  RunPlan p=plan(side,true,true);
+  try(Rig r=new Rig(p,null)){
+   r.enter(0,true);
+   Screen active=home(0,0,"RS_N_SELECTED");active.fosterSeconds=3600;
+   r.only(0,active,6);r.back(0,true);r.views[0].glyph=-1;r.quiet(30);
+   check(r.t.report.has(0,GROW_SKIP)&&r.t.a.last.contains("育成检查后返回庭院异常")&&
+     r.t.a.last.contains("寄养提醒已登记")&&r.t.a.last.contains("分身寄养尚未检查"),
+     "completed home inspection is separate from a failed return");
+  }
+  try(Rig r=new Rig(p,renewal(p,"乙"))){
+   visit(r);
+   Screen guest=home(1,0,"RS_N_SELECTED","CANDIDATE");
+   guest.own=false;guest.owner="甲";guest.full=true;
+   r.only(1,guest,2);r.tap(1,"UI_BACK_BLUE");
+   Screen hall=screen("SHI_CARD","SHI_GROWN","UI_BACK_YELLOW");
+   r.only(1,hall,3);hall.owner="甲";r.tap(1,"UI_BACK_YELLOW");
+   r.views[1]=room();r.tap(1,"SHI_GROWN");
+   Screen unclear=home(1,0,"RS_N_SELECTED","CANDIDATE");unclear.own=false;
+   r.only(1,unclear,4);
+   Screen vacancy=home(1,0,"RS_N_SELECTED","CANDIDATE");
+   r.only(1,vacancy,1);r.tap(1,"CANDIDATE");
+   Screen filled=home(0,0,"RS_N_SELECTED");filled.placed=true;r.only(1,filled,2);
+   r.back(1,true);r.waitFor(()->r.t.finished);
+   check(r.t.report.has(1,FOSTER_SKIP)&&r.t.report.has(1,GROW_FILLED)&&r.t.report.renewalReady()&&
+     guest.candidateCategory==-1&&unclear.candidateCategory==-1&&vacancy.candidateCategory==RealmOptions.N&&
+     Collections.frequency(r.t.inputs,"1:YARD_TREE")==1&&r.t.a.reminders.isEmpty(),
+     "after a full peer, leave the guest hall and fill a slot only on the verified home roster");
+  }
+  try(Rig r=new Rig(p,null)){
+   r.enter(0,true);
+   Screen active=home(1,0,"RS_N_SELECTED","CANDIDATE");active.fosterSeconds=3600;
+   r.only(0,active,2);r.tap(0,"CANDIDATE");
+   r.now+=46000;r.tick();r.back(0,true);r.waitFor(()->r.t.finished);
+   check(r.t.report.has(0,FOSTER_ACTIVE)&&r.t.report.has(0,GROW_FAILED)&&r.t.report.has(0,REALM_RESUMED)&&
+     !r.t.report.has(0,GROW_FILLED)&&r.t.inputs.size()==6&&!r.t.inputs.contains("1:MAIN_GOTO_GUILD")&&
+     r.t.a.cancels==0&&r.t.a.reminders.equals(Collections.singletonList("0:甲:true:3600000"))&&
+     r.t.a.alertReason.contains("本体寄养中")&&r.t.a.alertReason.contains("寄养提醒已登记")&&
+     r.t.a.alertReason.contains("分身寄养尚未检查"),
+     "training recovery preserves the timer and stops before touching the other account");
+  }
+ }
  static void renewalWithGrowth()throws Exception{
   RealmOptions.Side all=new RealmOptions.Side(rule,rule,RealmOptions.PEER,
     RealmOptions.N,0,false,false,RealmOptions.SR,true,true);
@@ -1154,15 +1356,13 @@ final class RealmFlowRegression {
    try(Rig r=new Rig(p,request)){
     r.enter(i,false);
     Screen existing=activeCard();existing.cardSeconds=7200;
-    r.only(i,existing,2);r.back(i,false);
-    r.enter(i,true);
+    r.only(i,existing,2);r.cardToNursery(i);
     Screen active=home(1,0,"RS_SR_SELECTED","CANDIDATE");active.fosterSeconds=3600;
-    r.only(i,active,2);r.back(i,true);
-    r.enter(i,true);
+    r.only(i,active,2);
     r.only(i,active,1);r.tap(i,"CANDIDATE");r.only(i,active,3);
     Screen filled=home(0,0,"RS_SR_SELECTED");filled.placed=true;
     r.only(i,filled,2);r.back(i,true);r.waitFor(()->r.t.finished);
-    check(r.t.report.renewalReady()&&r.t.inputs.size()==16&&r.t.report.has(i,CARD_ACTIVE)&&r.t.report.has(i,FOSTER_ACTIVE)&&
+    check(r.t.report.renewalReady()&&r.t.inputs.size()==8&&r.t.report.has(i,CARD_ACTIVE)&&r.t.report.has(i,FOSTER_ACTIVE)&&
        r.t.report.has(i,GROW_FILLED)&&!r.t.report.includes(1-i)&&
        r.t.a.reminders.equals(Arrays.asList(i+":"+role+":false:7200000",i+":"+role+":true:3600000")),
        "each notification checks card, foster and home only on the selected account");
@@ -1171,10 +1371,10 @@ final class RealmFlowRegression {
   try(Rig r=new Rig(p,renewal(p,"乙"))){
    r.enter(1,false);
    Screen active=activeCard();active.cardSeconds=3600;
-   r.only(1,active,2);r.back(1,false);
-   r.t.a.names.labels[1]="新分身";r.views[1].glyph=1;
+   r.only(1,active,2);r.tap(1,"UI_BACK_RED");
+   r.t.a.names.labels[1]="新分身";r.views[1]=yard();r.views[1].glyph=1;
    r.waitFor(()->!r.t.running);
-   check(!r.t.finished&&!r.t.realmRecovering&&r.t.inputs.size()==5&&!r.t.report.renewalReady()&&
+   check(!r.t.finished&&!r.t.realmRecovering&&r.t.inputs.size()==4&&!r.t.report.renewalReady()&&
       r.t.a.last.contains("返回庭院时无法确认分身昵称")&&r.t.a.reminders.size()==1&&
       r.t.report.has(1,CARD_ACTIVE)&&!r.t.report.has(1,FOSTER_ACTIVE),
       "identity change between jobs stops dispatch and keeps the first receipt");
@@ -1187,17 +1387,18 @@ final class RealmFlowRegression {
    try(Rig r=new Rig(solo,request)){
     if(source){
      r.friends(0);
-     Screen list=screen("UTILIZE_FRIEND_GROUP","U_ENTER_REALM");list.page=null;
-     r.only(0,list,4);r.tap(0,"96,186");r.views[0]=nursery();
+     Screen list=home(1,0,"UTILIZE_FRIEND_GROUP","U_ENTER_REALM","RS_N_SELECTED","CANDIDATE");list.page=null;
+     r.only(0,list,4);r.tap(0,"96,186");
+     check(r.t.report.has(0,FOSTER_SKIP)&&list.candidateCategory==-1,"close the list before home training");
     }else{
      r.enter(0,false);
      r.only(0,screen("A_CHECK_CARD","A_DEMOUNT","A_ACTIVATE_YELLOW","UI_BACK_RED"),2);
+     r.cardToNursery(0);
     }
-    r.back(0,source);
-    r.enter(0,true);r.only(0,home(0,0,"RS_N_SELECTED"),2);r.back(0,true);
+    r.only(0,home(0,0,"RS_N_SELECTED"),2);r.back(0,true);
     r.waitFor(()->r.t.finished);
     check(r.t.report.renewalReady()&&r.t.report.has(0,source?FOSTER_SKIP:CARD_SKIP)&&r.t.report.has(0,GROW_SKIP)&&
-       r.t.inputs.size()==(source?12:10)&&r.t.a.reminders.isEmpty(),
+       r.t.inputs.size()==7&&r.t.a.reminders.isEmpty(),
        "an ordinary skip still checks enabled training and never adds a disabled job");
    }
   }
@@ -1376,11 +1577,12 @@ final class RealmFlowRegression {
   }
  }
  public static void main(String[] args)throws Exception{
-  returnAfterFlicker();nameplateChanges();recheckGuards();cancelRecheck();
+  rewardsOnEntry();
+  returnAfterFlicker();nameplateChanges();recheckGuards();cancelRecheck();fosterReturnNotices();
   fixedColumnRenewal();fixedColumnPortrait();reminderPartners();recoverCard();guardedReturn();identity();occupied();noVacancy();renewalOnly();expiredRenewal();cardRenewal();activate();foster();friendSelection();interruption();conflictingViews();
   categories();friendTabs();
   inventoryPages();scanPages();fullThenAlternative();
-  noGrowth();homeTraining();independentGrowth();renewalWithGrowth();
+  noGrowth();homeTraining();independentGrowth();sharedVisit();sharedVisitGuards();renewalWithGrowth();
   peerBeforeCrossZone();
   nextRoster();
   lateScroll();rosterLimit();skipGuest();stuckFilter();
@@ -1443,6 +1645,10 @@ final class RealmVision {
  boolean ownNursery(){return screen.own;}
  boolean bothOccupied(){return screen.full;}
  Point harvest(){return find("HARVEST");}
+ String roomReward(){
+  for(String k:screen.marks.keySet())if(k.startsWith("A_HARVEST_")||k.equals("CARD_EXP"))return k;
+  return null;
+ }
  Card expiredCard(){return screen.expired;}
  int emptyMask(){return screen.empty;}
  int fullLevelMask(){return screen.max;}
@@ -1475,6 +1681,9 @@ final class RealmVision {
   return find("CANDIDATE");
  }
  String candidateId(Point p){return p==null?null:screen.portrait;}
+ static boolean sameCandidate(int cat,String before,String after){
+  return before.equals(after)||"second".equals(before)&&"second-shifted".equals(after);
+ }
  Point nCandidate(){return candidate(0,0);}
  Point filter(){return find("FILTER");}
 }
@@ -1490,7 +1699,7 @@ final class Main {
  final List<String> reminders=new ArrayList<>(),alerts=new ArrayList<>();
  int cancels;RealmDue sibling;long left;
  boolean active=true,notify=true;
- String last="";
+ String last="",alertReason="";
  boolean canAutomate(){return active;}
  static boolean missingAssets;
  Object getAssets(){return missingAssets?null:this;}
@@ -1523,6 +1732,7 @@ final class LiveNames {
 }
 final class RealmReminders {
  static boolean failure(Main a,int side,String job,String reason,boolean continued){
+  a.alertReason=reason;
   a.alerts.add(side+":"+job+":"+continued);return a.notify;
  }
  private static RealmDue read(Main a,String key){return a.sibling;}

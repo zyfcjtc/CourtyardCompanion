@@ -67,8 +67,57 @@ final class NameGlyphReplay {
    Replay.check(faint!=null&&!faint.sameYardLettering(NameGlyph.yard(frame)),"no fallback without strong strokes");
   }finally{frame.release();}
  }
+ private static void goldPlate(){
+  Mat frame=Mat.zeros(720,1280,org.opencv.core.CvType.CV_8UC3);
+  Mat band=frame.submat(31,54,128,268);
+  Scalar gold=new Scalar(198,165,82);
+  try{
+   NameGlyph plain=null;
+   for(boolean decorated:new boolean[]{false,true}){
+    band.setTo(decorated?gold:new Scalar(83,153,149));
+    for(int x=5;x<92;x+=10)for(int y=4;y<=18;y++)
+     band.put(y,x,217,210,196,217,210,196,165,157,143,155,148,133);
+    if(!decorated)plain=NameGlyph.yard(frame);
+   }
+   // Thin rays, both between characters and beyond the last stroke.
+   for(int x:new int[]{31,32,41,111,112,113}){
+    int y=7+x%3;
+    band.put(y,x,206,200,182);band.put(y+1,x,211,200,188);
+   }
+   band.put(6,61,158,149,130);band.put(19,71,164,155,146);
+   NameGlyph plate=NameGlyph.yard(frame);
+   Replay.check(plain!=null&&plate!=null&&!plain.sameYard(plate)&&
+      plain.sameYardLettering(plate)&&plate.sameYardLettering(plain),
+      "gold highlights qualify for recheck in both directions, never a normal match");
+   band.put(7,110,45,30,21);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"outlined bright suffix is not decoration");
+   band.put(7,110,198,165,82);
+   band.put(10,90,210,202,188);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"new bright stroke next to a character");
+   band.put(10,90,165,157,143);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"a dim adjacent stroke mixed with gold highlights");
+   band.put(10,90,198,165,82);
+   band.put(9,87,198,165,82);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"loss of a dim stroke on the decorated side");
+   band.put(9,87,163,155,141);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"shared stroke changed under the gold plate");
+   band.put(9,87,165,157,143);
+   band.put(7,111,219,212,197);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"full strength suffix on gold");
+   band.put(7,111,206,200,182);
+   for(int x=117;x<123;x++)band.put(9,x,209,202,188);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"too many bright differences on gold");
+   for(int x=117;x<123;x++)band.put(9,x,198,165,82);
+   for(int x:new int[]{31,32,41,111,112,113}){
+    int y=7+x%3;
+    band.put(y,x,198,165,82);band.put(y+1,x,198,165,82);
+   }
+   Replay.check(!plate.sameYardLettering(NameGlyph.yard(frame)),"bright changes without a plate change");
+  }finally{band.release();frame.release();}
+ }
  static void checks(){
   plateChange();
+  goldPlate();
   Vision v=Replay.v;
   NameGlyph[] pair=new NameGlyph[2];
   for(int side=0;side<2;side++){

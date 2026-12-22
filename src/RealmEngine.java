@@ -13,11 +13,21 @@ final class RealmEngine {
    if(!options.remind(renewalSide)||(foster?source.foster:source.card)==null)
     throw new IllegalArgumentException("到期提醒对应的任务未开启");
   }
+  int first=renewalSide<0?0:renewalSide,last=renewalSide<0?1:renewalSide;
   int[] ordered=new int[6];int n=0;
-  for(int slot=0;slot<6;slot++){
-   int side=slot%2;
-   if(renewalSide>=0&&side!=renewalSide)continue;
-   if((options.side(side).jobMask()&(1<<(slot/2)))!=0)ordered[n++]=slot;
+  // Check all requested cards before either account tries to visit its peer.
+  for(int side=first;side<=last;side++)if(options.side(side).card!=null)ordered[n++]=side;
+  // Keep training next to fostering so the flow can reuse the verified home roster.
+  for(int side=first;side<=last;side++){
+   RealmOptions.Side s=options.side(side);
+   if(s.foster==null)continue;
+   ordered[n++]=side+2;
+   if(s.grow())ordered[n++]=side+4;
+  }
+  // Standalone training must not delay a pending foster check on the other account.
+  for(int side=first;side<=last;side++){
+   RealmOptions.Side s=options.side(side);
+   if(s.foster==null&&s.grow())ordered[n++]=side+4;
   }
   jobs=Arrays.copyOf(ordered,n);
  }

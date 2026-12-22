@@ -1,5 +1,6 @@
 package dev.y700.duallab;
 
+import java.util.BitSet;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 
@@ -8,6 +9,9 @@ final class NameGlyph {
  private enum Source { YARD, FRIEND, SELECTED, INVITER }
  private final int width,height,left,end;
  private final float[] ink;
+ private final BitSet glints;
+ private final int gold;
+ private static final float BRIGHT=(200-62)/155f,VISIBLE=(110-62)/155f;
 
  // A gold ribbon is also bright and warm. Its color differs from the
  // pale lettering used on both light and dark courtyard nameplates.
@@ -20,6 +24,8 @@ final class NameGlyph {
  private NameGlyph(Mat frame,int x,int y,int w,int h,Source source){
   width=w;height=h;ink=new float[w*h];
   byte[] row=new byte[w*3];
+  byte[] background=source==Source.YARD?new byte[w*h]:null;
+  int warm=0;
   int[] count=new int[w];
   for(int j=0;j<h;j++){
    frame.get(y+j,x,row);
@@ -29,7 +35,10 @@ final class NameGlyph {
     switch(source){
      case YARD:
       // Discard colored particles and moving decorations around the name.
-      v=yardLetter(r,g,b)?(r-62)/155f:0;break;
+      v=yardLetter(r,g,b)?(r-62)/155f:0;
+      if(r<128)background[j*w+i]=-1;
+      else if(r>g&&g>b&&r-b>=40){background[j*w+i]=1;warm++;}
+      break;
      case FRIEND:v=(215-r)/155f;break;
      case SELECTED:v=(153-r)/72f;break;
      default:v=(207-r)/153f;
@@ -42,6 +51,23 @@ final class NameGlyph {
   while(a<w&&count[a]<2)a++;
   while(b>a&&count[b-1]<2)b--;
   left=a;end=b;
+  gold=warm;
+  glints=background==null?null:new BitSet();
+  // Preserve only a mask of pale highlights without dark text outlines.
+  if(background!=null&&warm>=w)for(int j=1;j<h-1;j++)for(int i=1;i<w-1;i++){
+   int k=j*w+i;
+   if(ink[k]>=BRIGHT&&ink[k]<1f&&onGold(background,k,w))glints.set(k);
+  }
+ }
+
+ private static boolean onGold(byte[] background,int k,int width){
+  int warm=0;
+  for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
+   int color=background[k+dy*width+dx];
+   if(color<0)return false;
+   warm+=color;
+  }
+  return warm>=3;
  }
 
  private static boolean valid(Mat rgb){
@@ -58,28 +84,40 @@ final class NameGlyph {
  boolean sameYard(NameGlyph other){
   return other!=null&&matches(other,1f,0,0,.965f,.87f);
  }
- // Only for two-frame OCR rechecks. Some courtyard skins add thin, warm
- // lines behind the name. Require identical bright strokes over the ENTIRE
- // crop (including any suffix), allowing only sparse, dimmer differences.
+ // Only for two-frame OCR rechecks. Thin, dim lines can change with a skin.
+ // A gold plate can also add pale highlights away from the actual strokes.
  boolean sameYardLettering(NameGlyph other){
   if(other==null)return false;
   if(sameYard(other))return true;
-  final float bright=(200-62)/155f, visible=(110-62)/155f;
-  int solid=0,shared=0,different=0;
+  int solid=0,shared=0,different=0,highlights=0;
+  boolean identical=true,isolated=true;
   for(int x=0;x<width;x++){
    int changes=0;
    for(int y=0;y<height;y++){
     int k=y*width+x;
     float a=ink[k],b=other.ink[k];
-    if((a>=bright)!=(b>=bright))return false;
-    if(a>=bright)solid++;
-    if(a>=visible&&b>=visible)shared++;
-    else if(a>=visible||b>=visible){
+    if(a>=VISIBLE&&b>=VISIBLE){
+     if((a>=BRIGHT)!=(b>=BRIGHT))return false;
+     if(a>=BRIGHT)solid++;
+     if(a!=b)identical=false;
+     shared++;
+    }else if(a>=VISIBLE||b>=VISIBLE){
      if(++changes>2||++different>64)return false;
+     NameGlyph decorated=a>=VISIBLE?this:other,plain=decorated==this?other:this;
+     // With bright highlights, every difference must be on the gold plate
+     // and separated from the shared lettering, including any dim change.
+     if(decorated.gold-plain.gold<width||!plain.clearOfInk(x,y))isolated=false;
+     if((a>=BRIGHT||b>=BRIGHT)&&(++highlights>16||!decorated.glints.get(k)))return false;
     }
    }
   }
-  return solid>=33&&different*8<=shared;
+  return solid>=33&&different*8<=shared&&(highlights==0||identical&&isolated&&highlights*16<=shared);
+ }
+ private boolean clearOfInk(int x,int y){
+  for(int j=Math.max(0,y-2);j<=Math.min(height-1,y+2);j++)
+   for(int i=Math.max(0,x-2);i<=Math.min(width-1,x+2);i++)
+    if(ink[j*width+i]>=VISIBLE)return false;
+  return true;
  }
  boolean matchesCard(Mat rgb,int slotX,int slotY,boolean selected){
   if(!valid(rgb)||slotX<0||slotX>1280-245||slotY<0||slotY>720-59)return false;

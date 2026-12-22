@@ -39,8 +39,13 @@ public final class RealmEngineTest {
   check(RealmEngine.score(limit,0,4,61)>0);
   RealmOptions.Side grow=new RealmOptions.Side(rank,limit,RealmOptions.FRIENDS,0,0,true,true,1,true,true);
   RealmOptions.Side fill=new RealmOptions.Side(null,null,0,0,0,false,false,6,true,false);
-  check(Arrays.equals(new RealmEngine(new RealmOptions(grow,grow,3),-1).jobs,new int[]{0,1,2,3,4,5}));
-  check(Arrays.equals(new RealmEngine(new RealmOptions(fill,grow,2),-1).jobs,new int[]{1,3,4,5}));
+  check(Arrays.equals(new RealmEngine(new RealmOptions(grow,grow,3),-1).jobs,new int[]{0,1,2,4,3,5}));
+  check(Arrays.equals(new RealmEngine(new RealmOptions(fill,grow,2),-1).jobs,new int[]{1,3,5,4}));
+  check(Arrays.equals(new RealmEngine(new RealmOptions(fill,both,2),-1).jobs,new int[]{1,3,4}));
+  check(Arrays.equals(new RealmEngine(new RealmOptions(grow,both,3),-1).jobs,new int[]{0,1,2,4,3}));
+  check(Arrays.equals(new RealmEngine(new RealmOptions(both,grow,3),-1).jobs,new int[]{0,1,2,3,5}));
+  check(Arrays.equals(new RealmEngine(new RealmOptions(fill,fill,0),-1).jobs,new int[]{4,5}));
+  check(Arrays.equals(new RealmEngine(new RealmOptions(grow,RealmOptions.Side.OFF,1),-1).jobs,new int[]{0,2,4}));
   check(Arrays.equals(new RealmEngine(new RealmOptions(grow,grow,1),0).jobs,new int[]{0,2,4}));
   for(int side=0;side<2;side++){
    RealmOptions all=new RealmOptions(grow,grow,3);

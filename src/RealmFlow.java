@@ -6,7 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-/** Recognition worker only. Each job starts and ends in its own confirmed courtyard. */
+/** Recognition worker only. Confirm the courtyard before changing accounts or leaving the visit. */
 final class RealmFlow implements AutoCloseable {
  private enum Step { NAMES, NAVIGATE, CARD, HARVEST, REOPEN_CARD, ACTIVATE, NURSERY, FRIENDS, VISIT, RETRY, VERIFY, GROW, UNLOADING, FILLING, RETURN, RECOVER }
  private final Tasks t;
@@ -50,6 +50,7 @@ final class RealmFlow implements AutoCloseable {
  private RealmVision.Card chosen;
  private int selectedAmount;
  private String rewardIcon;
+ private boolean entryReward,growthChecked;
  private String lastSelection,lastInput,previousRoster;
  private int repeats,rosterSwipes;
 
@@ -92,7 +93,10 @@ final class RealmFlow implements AutoCloseable {
    case GROW:case UNLOADING:case FILLING:return label+" · 核对自家育成";
    case RETRY:return label+" · 查找其他好友";
    case VERIFY:return label+" · 等待"+(foster?"寄养":"结界卡")+"倒计时";
-   case RETURN:return label+" · 返回庭院";
+   case RETURN:
+    int next=nextHere();
+    if(next>=0)return label+(next/2==1?" · 准备检查寄养":" · 准备检查自家育成");
+    return label+" · 返回庭院";
    default:return label+" · 进入结界";
   }
  }
@@ -101,6 +105,8 @@ final class RealmFlow implements AutoCloseable {
  private int failedSide=-1,homeMask,exitMask;
  private RunReport.Fact failure;
  private String reason;
+ // Presentation only. Keep the current foster receipt through RETURN and RECOVER.
+ private String fosterReturn,fosterReminder;
  private boolean reported,announced;
  private long firstHome;
  private static final int TREE=1, STOCK=2, LIST=4, ROSTER=8, GUEST=16;
@@ -121,8 +127,8 @@ final class RealmFlow implements AutoCloseable {
  private String job(){
   switch(failureFact()){
    case CARD_FAILED:return "挂卡";
-   case FOSTER_FAILED:return "寄养";
-   case GROW_FAILED:return "育成";
+   case FOSTER_FAILED:return fosterReturn==null?"寄养":fosterReturn+"，返回庭院";
+   case GROW_FAILED:return growthChecked?"育成检查后返回庭院":"育成";
    default:return "结界检查";
   }
  }
@@ -131,10 +137,16 @@ final class RealmFlow implements AutoCloseable {
   announced=true;
   String why=reason==null?"未能确认结界进度":reason;
   int account=failureSide();
+  if(fosterReturn!=null){
+   if(grow)why+="。"+(account==0?"本体":"分身")+fosterReturn;
+   if(fosterReminder!=null)why+="。"+fosterReminder;
+   if(account==0)for(int i=index+1;i<jobs.length;i++)
+    if(jobs[i]==3){why+="。分身寄养尚未检查";break;}
+  }
   boolean delivered=RealmReminders.failure(a,account,job(),why,continued);
   a.note((account==0?"本体":"分身")+job()+"异常 · "+why+
     (continued?" · 已回庭院，跳过剩余结界任务，继续日常":" · 未继续，请核对游戏画面")+
-    (delivered?"":" · 系统通知未送出"));
+    (delivered?"":" · 本次异常通知未送出"));
  }
  boolean recovered(){return step==Step.RECOVER&&homeMask==mask&&reported;}
  void recognitionFailed(long now){
@@ -227,15 +239,19 @@ final class RealmFlow implements AutoCloseable {
   step=next;proof.clear();lastInput=null;emptyFrames=0;since=now;t.advanced(now);
  }
  private void startJob(long now){
+  fosterReturn=fosterReminder=null;
   if(index>=jobs.length){t.realmFinished(now);return;}
+  beginJob(Step.NAVIGATE,now);
+ }
+ private void beginJob(Step first,long now){
   side=jobs[index]%2;foster=jobs[index]/2==1;grow=jobs[index]/2==2;
   options=t.config.realm.side(side);rule=foster?options.foster:options.card;
   if(!foster&&!grow){stockKind=rule.kind%2;filter=Filter.READY;}
   full.clear();inputs=0;fallback=false;chosen=null;rewardIcon=null;candidateId=null;fixedDue=null;
   selectedAmount=priorEmpty=priorMax=0;
   changed=replacing=rosterSwipes=0;previousRoster=null;resetSearch();
-  commit=new RealmEngine.Commit();
-  move(Step.NAVIGATE,now);a.note(progress());
+  commit=new RealmEngine.Commit();entryReward=growthChecked=false;
+  move(first,now);a.note(progress());
  }
  private boolean identityCurrent(){
   if(t.pair!=null&&!t.pair.current())return false;
@@ -382,15 +398,37 @@ final class RealmFlow implements AutoCloseable {
  }
  private void navigate(long now)throws Exception{
   if(room()){
+   if(!ownHall()){proof.clear();return;}
+   if((foster||grow)&&collectEntryReward(now))return;
    if(send("进入结界功能",view.find(foster||grow?"SHI_GROWN":"SHI_CARD"),now))
     move(grow?Step.GROW:foster?Step.NURSERY:Step.CARD,now);
-  }else if(guild())send("进入结界",view.find("GUILD_REALM"),now);
-  else if(yard()){
+  }else if(guild()){
+   if(send("进入结界",view.find("GUILD_REALM"),now))entryReward=true;
+  }else if(yard()){
    if(!verifyYard(side,now)||!identityCurrent()){proof.clear();return;}
    Point guild=view.find("MAIN_GOTO_GUILD");
    if(guild!=null)send("进入阴阳寮",guild,now);
    else send("卷轴",t.v.dailyScroll(),now);
   }else proof.clear();
+ }
+ // Never infer ownership just from a missing guest title. Only a bright
+ // arrow/tree pair in our hall permits a reward or an in-place transition.
+ private boolean ownHall()throws Exception{
+  return room()&&t.v.realmTree()!=null&&!view.has("A_CHECK_CARD")&&!list()&&!nursery()&&
+    !view.has("U_CIRCLE_ALTERNATE")&&!view.menu()&&!t.v.navigationBlocked(false)&&view.friendName().isEmpty();
+ }
+ // A running card's chest stays on screen even after a successful claim.
+ // One attempt per guild entry. Never retry or treat it as an expiry receipt.
+ private boolean collectEntryReward(long now)throws Exception{
+  if(!entryReward)return false;
+  String marker=view.roomReward();
+  if(marker==null)return false;
+  if(send("领取结界收益"+marker,view.find(marker),now)){
+   entryReward=false;
+   after=now+2200;
+   a.note((side==0?"本体":"分身")+" · 已点击结界收益图标");
+  }
+  return true;
  }
  private static String signature(RealmVision.Card c){return c.kind+"/"+c.stars+"/"+c.amount+"/"+c.name;}
  private void finish(long now,int seconds)throws Exception{
@@ -404,13 +442,18 @@ final class RealmFlow implements AutoCloseable {
     (created?RunReport.Fact.CARD_SET:active?RunReport.Fact.CARD_ACTIVE:RunReport.Fact.CARD_SKIP);
   if(!t.observed(side,result))return;
   if(active&&t.config.realm.remind(side)){
-   if(!RealmReminders.schedule(a,t.config,side,roles[side],roles[1-side],foster,seconds*1000L,
-        created&&foster&&options.position!=0?candidateId:null)&&
-     !t.observed(side,RunReport.Fact.NOTIFY_FAILED))return;
+   boolean scheduled=RealmReminders.schedule(a,t.config,side,roles[side],roles[1-side],foster,seconds*1000L,
+        created&&foster&&options.position!=0?candidateId:null);
+   if(!scheduled&&!t.observed(side,RunReport.Fact.NOTIFY_FAILED))return;
+   if(foster)fosterReminder=scheduled?"寄养提醒已登记":"寄养提醒设置失败";
   }else if(renewal==null||!foster||options.position==0){
    // A skipped fixed-slot check must not clear a separate foster reminder.
    RealmReminders.cancel(a,t.config.id,side,foster);
   }
+  if(foster)fosterReturn=created?"已寄养":active?"寄养中":"已跳过寄养";
+  // Card jobs first establish an active countdown. Expired cards have their
+  // own settlement proof, and a newly activated card has no accrued rewards.
+  entryReward=entryReward&&!foster&&active&&!created&&rewardIcon==null;
   move(Step.RETURN,now);
   a.note((side==0?"本体":"分身")+(foster?"寄养":"结界卡")+
     (created?"已生效":active?"正在生效，已保留":skipped));
@@ -691,6 +734,7 @@ final class RealmFlow implements AutoCloseable {
  private void endTraining(long now){
   if(!valid())return;
   if(changed==0&&!t.observed(side,RunReport.Fact.GROW_SKIP))return;
+  growthChecked=true;
   move(Step.RETURN,now);
  }
  private void training(long now)throws Exception{
@@ -716,12 +760,13 @@ final class RealmFlow implements AutoCloseable {
    // No second removal or blind fill. Only the intended slot may have become vacant.
    if(empty!=replacing||max!=(priorMax&~replacing)){proof.clear();return;}
    Point p=view.candidate(cat,0);
-   if(p==null||!candidateId.equals(view.candidateId(p))){
+   String current=view.candidateId(p);
+   if(p==null||!RealmVision.sameCandidate(cat,candidateId,current)){
     proof.clear();
     if(++emptyFrames>=5)recover("满级式神已卸下，候选有变化，请检查空位",now);
     return;
    }
-   place(p,candidateId,empty,max,now);return;
+   place(p,current,empty,max,now);return;
   }
   if((changed&(empty|max))!=0){recover("已处理的育成位置发生变化，请检查",now);return;}
   // A normal tap always uses the first free slot. Never vacate an additional
@@ -761,16 +806,31 @@ final class RealmFlow implements AutoCloseable {
    else proof.clear();
   }else proof.clear();
  }
+ private int nextHere(){
+  int at=index+1;
+  return at<jobs.length&&jobs[at]%2==side?jobs[at]:-1;
+ }
  private void back(long now)throws Exception{
+  int next=nextHere();
   if(view.has("A_CHECK_CARD"))send("退出结界卡",view.find("UI_BACK_RED"),now);
   else if(list())send("关闭好友列表",new Point(96,186),now);
-  else if(nursery())send("退出育成",view.find("UI_BACK_BLUE"),now);
-  else if(room()&&foster&&chosen!=null){
-   String title=view.friendName();
-   if(chosen.name.equals(title))send("离开好友结界",view.find("UI_BACK_YELLOW"),now);
-   else if(title.isEmpty())send("回庭院",t.v.realmTree(),now);
-   else proof.clear();
-  }else if(room()||guild())send("回庭院",t.v.realmTree(),now);
+  else if(nursery()){
+   if(foster&&next==4+side&&own()){
+    if(view.menu()||view.has("U_CIRCLE_ALTERNATE")){proof.clear();return;}
+    if(proof.same("自家育成"+side,0,0,now)&&valid()){index++;beginJob(Step.GROW,now);}
+   }else send("退出育成",view.find("UI_BACK_BLUE"),now);
+  }else if(room()){
+   if(foster&&chosen!=null&&chosen.name.equals(view.friendName())){
+    send("离开好友结界",view.find("UI_BACK_YELLOW"),now);return;
+   }
+   if(!ownHall()){proof.clear();return;}
+   if(!foster&&!grow&&collectEntryReward(now))return;
+   if(next>=0){
+    if(send("进入自家式神育成",view.find("SHI_GROWN"),now)){
+     index++;beginJob(next/2==1?Step.NURSERY:Step.GROW,now);
+    }
+   }else send("回庭院",t.v.realmTree(),now);
+  }else if(guild())send("回庭院",t.v.realmTree(),now);
   else if(yard()&&verifyYard(side,now)&&identityCurrent()){
    if(proof.same("庭院"+roles[side],0,0,now)){index++;startJob(now);}
   }else proof.clear();
