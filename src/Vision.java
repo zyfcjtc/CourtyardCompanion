@@ -341,9 +341,11 @@ final class Vision implements AutoCloseable {
  }
  // The same pink cross appears on other pages. Require both overlapping crops
  // at the full-screen notice corner, then let login verify its caption.
- Point duelCross(){
+ Point duelCross(){return noticeCross(1215,59);}
+ Point skinCross(){return noticeCross(1194,52);}
+ private Point noticeCross(int x,int y){
   Point lower=tapPoint("YARD_CLOSE");
-  if(lower==null||Math.abs(lower.x-1215)>3||Math.abs(lower.y-69)>3)return null;
+  if(lower==null||Math.abs(lower.x-x)>3||Math.abs(lower.y-(y+10))>3)return null;
   Point center=tapPoint("UI_BACK_RED");
   if(center==null||Math.abs(center.x-lower.x)>2||Math.abs(center.y+10-lower.y)>2||
     blockedBy("UI_CONFIRM","UI_REWARD","I_ACCEPT","AD_CLOSE_RED","COOP"))return null;
@@ -351,6 +353,10 @@ final class Vision implements AutoCloseable {
  }
  String duelCaption(NameReader reader)throws Exception{
   return reader.readBox(frame,1055,620,140,34);
+ }
+ boolean skinNotice(NameReader reader)throws Exception{
+  return "活动限定皮肤下架".equals(reader.readBox(frame,10,8,174,31))&&
+    "首发活动价".equals(reader.readBox(frame,900,612,128,37));
  }
  private Point pinkCross(Point p){
   Mat cross=frame.submat(p.y-11,p.y+12,p.x-20,p.x+20);

@@ -165,25 +165,26 @@ class Replay {
   upload(v.frame,Imgproc.COLOR_RGB2RGBA);
   check(v.find(key)!=null,"dimmed control still matches "+key);
  }
- static void duelCrossChecks(){
+ static void noticeCrossChecks(String name,int cx,int cy,java.util.function.Supplier<java.awt.Point> cross){
   Mat scene=Mat.zeros(720,1280,CvType.CV_8UC3);
   try{
    for(String key:new String[]{"YARD_CLOSE","UI_BACK_RED"}){
     Mat crop=v.icons.get(key).rgb;
-    int x=1215-crop.cols()/2,y=(key.equals("YARD_CLOSE")?69:59)-crop.rows()/2;
+    int x=cx-crop.cols()/2,y=cy+(key.equals("YARD_CLOSE")?10:0)-crop.rows()/2;
     Mat target=scene.submat(y,y+crop.rows(),x,x+crop.cols());
     try{crop.copyTo(target);}finally{target.release();}
    }
    upload(scene,Imgproc.COLOR_RGB2RGBA);
-   check(new java.awt.Point(1215,59).equals(v.duelCross()),"full screen duel notice cross");
+   check(new java.awt.Point(cx,cy).equals(cross.get()),"full screen "+name+" notice cross");
+   check((v.duelCross()==null)!=(v.skinCross()==null),name+" notice corner identifies only one layout");
    v.hits.put("UI_CONFIRM",new java.awt.Point(701,461));
-   check(v.duelCross()==null,"dialog over duel notice");
-   v.hits.put("UI_CONFIRM",null);v.hits.put("UI_BACK_RED",new java.awt.Point(1215,65));
-   check(v.duelCross()==null,"disagreeing duel notice crops");
+   check(cross.get()==null,"dialog over "+name+" notice");
+   v.hits.put("UI_CONFIRM",null);v.hits.put("UI_BACK_RED",new java.awt.Point(cx,cy+6));
+   check(cross.get()==null,"disagreeing "+name+" notice crops");
    v.hits.put("UI_BACK_RED",new java.awt.Point(1186,64));v.hits.put("YARD_CLOSE",new java.awt.Point(1186,74));
-   check(v.duelCross()==null,"card pack corner does not identify the duel notice");
+   check(cross.get()==null,"card pack corner does not identify the "+name+" notice");
    scene.convertTo(scene,-1,.55);upload(scene,Imgproc.COLOR_RGB2RGBA);
-   check(v.find("YARD_CLOSE")!=null&&v.find("UI_BACK_RED")!=null&&v.duelCross()==null,"dim duel notice");
+   check(v.find("YARD_CLOSE")!=null&&v.find("UI_BACK_RED")!=null&&cross.get()==null,"dim "+name+" notice");
   }finally{scene.release();}
  }
  static void tapChecks(){
@@ -1090,7 +1091,8 @@ class Replay {
  }
  static void replay(){
   frames();
-  duelCrossChecks();
+  noticeCrossChecks("duel",1215,59,v::duelCross);
+  noticeCrossChecks("skin",1194,52,v::skinCross);
   DailyShopReplay.checks();
   renewalChecks();
   colors();

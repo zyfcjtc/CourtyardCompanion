@@ -58,12 +58,13 @@ cp="out/cv-test.jar:"+str(ort)
 jdk="tools/amazon-corretto-17.jdk/Contents/Home/bin/"
 def compile_replay(destination, extra):
     if options.data_pack:
-        extra = [*extra, "src/AssetCheck.java","src/DataPack.java","scripts/PackData.java","src/EntryAnchors.java","src/EntryPatch.java"]
+        extra = [*extra, "src/AssetCheck.java","src/DataPack.java","scripts/PackData.java"]
     source=destination/"Vision.java"
     source.write_text(s, encoding="utf-8")
     sp.run([jdk+"javac","--release","8","-encoding","UTF-8","-cp",cp,"-d",destination,source,
             "src/AssetSource.java","src/DailyRules.java","src/Battle.java","src/ScrollFloor.java","src/Renewal.java","src/DailyFinish.java",
             "tests/DailyShop.java","tests/DailyShopReplay.java","src/NameReader.java","src/NameGlyph.java",
+            "src/EntryAnchors.java","src/EntryPatch.java",
             "tests/NameReaderReplay.java","tests/NameGlyphReplay.java","tests/Replay.java",*extra],check=True)
 
 if options.scrolls:

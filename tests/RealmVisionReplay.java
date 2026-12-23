@@ -171,6 +171,29 @@ final class RealmVisionReplay {
   expect(rv.expiredCard()==null,"missing occupied marker");
  }
  private static void friends(RealmVision rv) throws Exception {
+  // The first Y700 row scored .964 for a 5-star drum and .940 for
+  // 4 stars. Reproduce that narrow gap with just the two fixed crops.
+  reset(rv);put("U_TAIKO_5",543,201);
+  Mat four=Imgcodecs.imread(DIR+"U_TAIKO_4.png"),overlap=frame.submat(209,252,543,603);
+  try{
+   Imgproc.cvtColor(four,four,Imgproc.COLOR_BGR2RGB);
+   Core.addWeighted(overlap,.70,four,.30,0,overlap);
+  }finally{four.release();overlap.release();}
+  put("SELECT_REALM_ON_1");put("U_ENTER_REALM");put("U_BIG_5");
+  RealmVision.Text detail=(m,x,y,w,h)->x==328?"测试昵称":"勾玉+67";
+  rv.bind(frame,detail);
+  List<RealmVision.Card> tied=rv.cards(true);
+  expect(tied.size()==1&&tied.get(0).stars==5&&rv.selected(tied.get(0)),"five lit hooks on a near-tie drum");
+  put("U_BIG_4");rv.bind(frame,detail);
+  expect(!rv.selected(tied.get(0)),"small icon cannot overrule four-star detail");
+  for(int i:new int[]{4,5}){
+   Mat hook=frame.submat(242,247,552+8*i,557+8*i),saved=hook.clone();
+   try{
+    hook.setTo(i==4?Scalar.all(125):new Scalar(216,102,36));
+    rv.bind(frame,detail);
+    expect(rv.cards(true).isEmpty(),"ambiguous drum with changed hook "+i);
+   }finally{saved.copyTo(hook);saved.release();hook.release();}
+  }
   for(String prefix:new String[]{"U_TAIKO_","U_FISH_"})for(int i=3;i<=6;i++){
    reset(rv);put(prefix+i,541,216);put("U_ENTER_REALM");put("U_BIG_"+i);
    String amount=prefix.contains("FISH")?"体力＋151":"勾玉+76";

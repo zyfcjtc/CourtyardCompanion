@@ -260,6 +260,11 @@ public final class EntryAnchorsTest {
             check(!anchors.selected(input, row), "tick without rim");
             rim(row, true);
             check(anchors.defaultRole(input) == row, "preserve selected role " + row);
+            paint(Control.FOOT, 0, 0, true);
+            check(anchors.roleBack(input) && !anchors.role(input) && anchors.defaultRole(input) == -1,
+                    "back alone cannot authorize a themed role page");
+            check(anchors.uniqueCheckedRow(input) == row, "same tick evidence with a changed footer " + row);
+            paint(Control.FOOT, 0, 0, false);
             for (int candidate = 0; candidate < 4; candidate++) {
                 check(anchors.selected(input, candidate) == (row == candidate), "selection " + row);
             }
@@ -273,6 +278,9 @@ public final class EntryAnchorsTest {
             rim(row, true);
         }
         check(anchors.defaultRole(input) == -1, "ambiguous role selection");
+        paint(Control.FOOT, 0, 0, true);
+        check(anchors.uniqueCheckedRow(input) == -1, "themed role page with two marks");
+        paint(Control.FOOT, 0, 0, false);
         for (int row : new int[]{0, 1}) {
             paint(Control.CHECK, 1, 123 * (row - 1) - 2, true);
             rim(row, false);

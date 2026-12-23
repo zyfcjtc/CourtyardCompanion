@@ -9,6 +9,106 @@ import org.opencv.imgproc.Imgproc;
 
 /** Offline-only local fixtures. Avoid encoding a particular account in the tests. */
 final class NameReaderReplay {
+ private static void copyPart(Mat source,Mat target,int x,int y,int w,int h,int dx,int dy){
+  Mat from=source.submat(y,y+h,x,x+w),to=target.submat(y+dy,y+h+dy,x+dx,x+w+dx);
+  try{from.copyTo(to);}finally{from.release();to.release();}
+ }
+ private static void entryControls(NameReader reader)throws Exception{
+  for(String name:new String[]{"title","titlelive","server","region","role","role2","role3","movie"}){
+   if(!Files.isRegularFile(Paths.get("out/v08",name+".png")))continue;
+   Replay.loadRaw("out/v08/",name);
+   Mat frame=Replay.v.frame;
+   boolean title=name.equals("title")||name.equals("titlelive");
+   Replay.check(reader.gameTitle(frame)==title,"entry controls on "+name);
+   boolean role=name.equals("role")||name.equals("role3");
+   Replay.check(reader.rolePrompt(frame)==role,"default role prompt on "+name);
+   if(role){
+    Mat mask=frame.submat(601,643,526,636);
+    try{mask.setTo(Scalar.all(32));}finally{mask.release();}
+    Replay.check(!reader.rolePrompt(frame),"partial default role prompt on "+name);
+   }
+   if(!name.equals("title"))continue;
+   Mat sample=frame.clone();
+   try{
+    for(Scalar background:new Scalar[]{new Scalar(18,55,90),new Scalar(255,240,210)}){
+     sample.setTo(background);
+     copyPart(frame,sample,1195,137,62,76,0,0);
+     copyPart(frame,sample,540,560,194,70,0,0);
+     Replay.check(reader.gameTitle(sample),"title controls on a different background");
+    }
+    frame.convertTo(sample,-1,.4);
+    Replay.check(!reader.gameTitle(sample),"dimmed controls behind a modal");
+    for(int[] box:new int[][]{{1207,149,38,35},{1202,186,48,23},{1208,166,35,5},
+        {556,575,40,42},{596,575,40,42},{636,575,40,42},{676,575,40,42}}){
+     frame.copyTo(sample);
+     Mat mask=sample.submat(box[1],box[1]+box[3],box[0],box[0]+box[2]);
+     try{mask.setTo(Scalar.all(32));}finally{mask.release();}
+     Replay.check(!reader.gameTitle(sample),"missing title detail at "+box[0]+","+box[1]);
+    }
+    frame.copyTo(sample);
+    copyPart(frame,sample,556,575,40,42,40,0);
+    Replay.check(!reader.gameTitle(sample),"four bright glyphs with a wrong character");
+    sample.setTo(Scalar.all(32));
+    copyPart(frame,sample,1195,137,62,76,0,0);
+    copyPart(frame,sample,540,560,194,70,0,-80);
+    Replay.check(!reader.gameTitle(sample),"enter moved to the server strip");
+   }finally{sample.release();}
+  }
+  entrySequence(reader,"CC_TITLE_FRAMES");
+  entrySequence(reader,"CC_ROLE_FRAMES");
+  entrySequence(reader,"CC_SKIN_FRAMES");
+ }
+ private static boolean skinFrame(NameReader reader,boolean first)throws Exception{
+  Vision v=Replay.v;
+  if(!new java.awt.Point(1194,52).equals(v.skinCross())||v.duelCross()!=null||!v.skinNotice(reader))return false;
+  if(first)for(int[] b:new int[][]{{8,39,10,184},{612,649,900,1028}}){
+   Mat mask=v.frame.submat(b[0],b[1],b[2],b[3]),saved=mask.clone();
+   try{
+    mask.setTo(Scalar.all(32));
+    Replay.check(!v.skinNotice(reader),"skin notice requires caption at "+b[2]+","+b[0]);
+   }finally{saved.copyTo(mask);saved.release();mask.release();}
+  }
+  return true;
+ }
+ // Optional local sequences 1.png, 2.png, ... in capture order. Test the
+ // text fallback independently of any matching illustration in entry.dat.
+ private static void entrySequence(NameReader reader,String key)throws Exception{
+  String directory=System.getenv(key);
+  if(directory==null||directory.isEmpty())return;
+  boolean role=key.equals("CC_ROLE_FRAMES"),skin=key.equals("CC_SKIN_FRAMES");
+  EntryAnchors anchors;
+  try(java.io.InputStream data=Replay.v.assets.open("entry.dat")){anchors=new EntryAnchors(data);}
+  EntryAnchors.ServerLabel server=new EntryAnchors.ServerLabel();
+  boolean previous=false,pair=false;
+  int hits=0,total=0;
+  for(int i=1;;i++){
+   Path path=Paths.get(directory,i+".png");
+   if(!Files.isRegularFile(path))break;
+   Mat image=Imgcodecs.imread(path.toString());
+   try{
+    if(image.cols()!=1280||image.rows()!=720)throw new IllegalArgumentException(key+" frame "+i);
+    Replay.upload(image,Imgproc.COLOR_BGR2RGBA);
+   }finally{image.release();}
+   boolean hit;
+   if(role||skin){
+    hit=skin?skinFrame(reader,hits==0)
+        :anchors.roleBack(Replay.rgba)&&reader.rolePrompt(Replay.v.frame)
+          &&anchors.uniqueCheckedRow(Replay.rgba)==1; // Second row in the supplied sequence.
+    pair|=previous&&hit;
+    previous=hit;
+   }else{
+    hit=anchors.serverReady(Replay.rgba)&&reader.gameTitle(Replay.v.frame);
+    // Replay adjacent observations at a synthetic interval above the 680 ms gate.
+    if(hit)pair|=server.observe(Replay.rgba,700L*i);
+    else server.reset();
+   }
+   if(hit)hits++;
+   total++;
+  }
+  System.out.println(key+" usable frames "+hits+"/"+total);
+  Replay.check(hits*2>total,key+" majority of frames usable");
+  Replay.check(pair,key+" consecutive stable observations");
+ }
  private static void rooms(NameReader reader)throws Exception{
   for(int side=0;side<2;side++){
    boolean captain=side==0;
@@ -165,6 +265,7 @@ final class NameReaderReplay {
  static void checks()throws Exception{
   Vision v=Replay.v;
   try(NameReader r=new NameReader(Files.readAllBytes(Paths.get("tools/names.onnx")))){
+   entryControls(r);
    memo(r);
    rooms(r);
    awakening(r);

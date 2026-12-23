@@ -227,11 +227,26 @@ final class RealmVision implements AutoCloseable {
  }
  // Both 4-star stock crops show only the star strip. They cannot identify a card type.
  private static int kind(Hit h,boolean friends){return !friends&&h.stars()==4?UNKNOWN:h.kind();}
- private static boolean ambiguous(Hit best,List<Hit> hits,boolean friends){
+ // Small 4- and 5-star friend icons share most of the same illustration.
+ // Only break this particular tie on a strong 5-star match with five
+ // orange hooks followed by one grey hook. The large detail is checked
+ // independently by selected() before entering a friend's realm.
+ private boolean fiveStarFriend(Hit best,Hit other){
+  if(best.stars()!=5||other.stars()!=4||best.kind()!=other.kind()||best.score<.94||
+     Math.abs(best.x-other.x)>4||Math.abs(best.bottom-other.bottom)>4)return false;
+  for(int i=0;i<6;i++){
+   double[] rgb=mean(best.x-22+8*i,best.bottom-13,5,5);
+   if(i<5){
+    if(rgb[0]<175||rgb[0]-rgb[2]<100||rgb[1]-rgb[2]<30)return false;
+   }else if(rgb[0]<80||rgb[0]>180||Math.abs(rgb[0]-rgb[2])>30||Math.abs(rgb[1]-rgb[2])>24)return false;
+  }
+  return true;
+ }
+ private boolean ambiguous(Hit best,List<Hit> hits,boolean friends){
   for(Hit other:hits){
    if(Math.abs(anchor(best,friends)-anchor(other,friends))>44)continue;
    if(other.stars()==best.stars()&&kind(other,friends)==kind(best,friends))continue;
-   if(other.score>=best.score-.035)return true;
+   if(other.score>=best.score-.035&&!(friends&&fiveStarFriend(best,other)))return true;
   }
   return false;
  }

@@ -76,6 +76,41 @@ final class NameReader implements AutoCloseable {
   if(x<0)return null;
   return recognize(rgb,124,second?29:28,x+6-124,28);
  }
+ // The scan icon and four white glyphs stay fixed while title artwork
+ // and light effects change. A dimmed page can still be perfectly legible
+ // to OCR, so verify the lit controls before reading either caption.
+ boolean gameTitle(Mat rgb)throws OrtException{
+  if(rgb.cols()!=1280||rgb.rows()!=720||rgb.channels()!=3)return false;
+  Mat scan=rgb.submat(151,186,1208,1243);
+  try{scan.get(0,0,pixels);}finally{scan.release();}
+  // Look for the long scan line and the two shorter pairs of corner strokes
+  // by local contrast against the background three rows above and below.
+  final int offset=3*35*3; // three rows, 35 RGB pixels each
+  for(int y=3;y<=31;y+=14){
+   int strokes=0;
+   for(int x=0;x<35;x++){
+    int k=3*(35*y+x)+1,g=pixels[k]&255;
+    int adjacent=((pixels[k-offset]&255)+(pixels[k+offset]&255))/2;
+    if(g-adjacent>=36&&(y!=17||g>=140))strokes++;
+   }
+   if(y==17?strokes<29:(strokes<12||strokes>24))return false;
+  }
+  Mat button=rgb.submat(575,617,556,716);
+  try{button.get(0,0,pixels);}finally{button.release();}
+  for(int letter=0;letter<4;letter++){
+   int white=0;
+   for(int y=0;y<42;y++)for(int x=0;x<40;x++){
+    int k=3*(160*y+40*letter+x);
+    if((pixels[k]&255)>=240&&(pixels[k+1]&255)>=235&&(pixels[k+2]&255)>=225)white++;
+   }
+   if(white<140||white>800)return false;
+  }
+  return "进入游戏".equals(recognize(rgb,551,570,173,50))&&"扫码".equals(recognize(rgb,1202,184,48,25));
+ }
+ boolean rolePrompt(Mat rgb)throws OrtException{
+  return rgb.cols()==1280&&rgb.rows()==720&&rgb.channels()==3&&
+    "点击屏幕进入游戏".equals(recognize(rgb,526,601,228,42));
+ }
  String friend(Mat rgb,int x,int y)throws OrtException{
   return recognize(rgb,x+88,y+19,157,26);
  }

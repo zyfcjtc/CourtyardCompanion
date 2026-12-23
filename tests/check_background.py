@@ -18,9 +18,11 @@ def verify(log):
 
     # Each game can skip the system picker, movie or role screen independently.
     # Exclude legacy server selection and all manual confirmation paths.
-    order = ("选择游戏实例", "跳过开场动画", "等待区服名称加载", "进入游戏",
-             "已核对默认角色，继续进入", "关闭斗技公告", "点树回庭院", "庭院已确认")
     for side, events in enumerate(sides):
+        # Either notice can appear first, but neither can be closed twice.
+        notices = list(dict.fromkeys(e for e in events if e in ("关闭斗技公告", "关闭皮肤公告")))
+        order = ("选择游戏实例", "跳过开场动画", "等待区服名称加载", "进入游戏",
+                 "已核对默认角色，继续进入", *notices, "点树回庭院", "庭院已确认")
         expected = [name for name in order if name in ("进入游戏", "庭院已确认") or name in events]
         if events != expected:
             raise ValueError(f"Side {side} has missing, repeated, unexpected or out-of-order login steps")

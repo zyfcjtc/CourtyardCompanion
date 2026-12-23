@@ -29,7 +29,8 @@ final class EntryDispatchRegression {
  boolean attached(){return current();}
  String prefix(int id){return activeKey;}
  int failedEpoch=-1;
- enum View { LOADING, TITLE, CHANGED, REGIONS, NO_DEFAULT, FIRST, THIRD }
+ enum View { LOADING, TITLE, CHANGED, THEME, EMPTY_THEME, OBSCURED, REGIONS, NO_DEFAULT, FIRST, THIRD,
+             BACK_ONLY, PROMPT_ONLY, THEME_UNCHECKED, THEME_SECOND }
  // Keep real label pixels and time gates in the otherwise label-only harness.
  static java.nio.ByteBuffer title(int offset){
   java.nio.ByteBuffer b=java.nio.ByteBuffer.allocate(1280*720*4);
@@ -45,14 +46,20 @@ final class EntryDispatchRegression {
  static final class Label {
   final EntryAnchors.ServerLabel actual=new EntryAnchors.ServerLabel();
   void reset(){actual.reset();}
-  boolean observe(View v,long now){return actual.observe(v==View.TITLE?original:v==View.CHANGED?changed:loading,now);}
+  boolean observe(View v,long now){return actual.observe(v==View.TITLE||v==View.THEME?original:v==View.CHANGED?changed:loading,now);}
  }
  // Simulate recognition results only. A missing or ambiguous checkmark gives -1.
  static final class Anchors {
   boolean region(View v){return v==View.REGIONS;}
   boolean role(View v){return v==View.NO_DEFAULT||v==View.FIRST||v==View.THIRD;}
-  int defaultRole(View v){return v==View.FIRST?0:v==View.THIRD?2:-1;}
+  boolean roleBack(View v){return v==View.BACK_ONLY||v==View.THEME_UNCHECKED||v==View.THEME_SECOND;}
+  int uniqueCheckedRow(View v){
+   if(v==View.FIRST)return 0;
+   if(v==View.THIRD)return 2;
+   return v==View.THEME_SECOND||v==View.BACK_ONLY||v==View.PROMPT_ONLY?1:-1;
+  }
   boolean title(View v){return v==View.LOADING||v==View.TITLE||v==View.CHANGED;}
+  boolean serverReady(View v){return v==View.THEME||v==View.OBSCURED;}
  }
  // No saved server or role is available. Only the game instance is identified.
  final class Side {
@@ -65,6 +72,9 @@ final class EntryDispatchRegression {
   /* Interrupted picker */
   final Anchors anchors=new Anchors();
   final Label server=new Label();
+  int titleReads;
+  boolean titleText(View v){titleReads++;return v==View.THEME||v==View.EMPTY_THEME;}
+  boolean roleText(View v){return v==View.PROMPT_ONLY||v==View.THEME_UNCHECKED||v==View.THEME_SECOND;}
   String page="";
   long since,firstTitle;
   int lastMatch=-1,taps,x,y,stable;
@@ -77,8 +87,10 @@ final class EntryDispatchRegression {
    int token=epoch;
    long now=SystemClock.now+=elapsed;
    class Notice {
-    Point duelCross(){return p;}
+    Point duelCross(){return p!=null&&p.x>1200?p:null;}
     String duelCaption(Main reader){return text;}
+    Point skinCross(){return p!=null&&p.x<=1200?p:null;}
+    boolean skinNotice(Main reader){return "皮肤公告".equals(text);}
    }
    Notice vision=new Notice();
    /* Entry notices */
@@ -96,6 +108,9 @@ final class EntryDispatchRegression {
    long now=SystemClock.now;
    try{
     /* Entry selection */
+    if(buffer==View.EMPTY_THEME||buffer==View.OBSCURED||buffer==View.BACK_ONLY||buffer==View.PROMPT_ONLY){
+     seen("waiting",now);return;
+    }
    }catch(Exception e){throw new AssertionError("login selection",e);}
    throw new AssertionError("unhandled login view "+buffer);
   }
@@ -197,6 +212,33 @@ final class EntryDispatchRegression {
   require(right.taps==0,"loading interrupts a formerly stable title");
   right.sample(680,View.CHANGED);right.expectTap(1,640,596);
  }
+ static void seasonalTitle(){
+  EntryDispatchRegression f=new EntryDispatchRegression();
+  Side side=f.lanes[0];
+  side.hold(View.EMPTY_THEME,3);
+  require(side.titleReads==0&&side.taps==0,"a glowing button cannot replace a loaded server");
+  side.sample(100,View.THEME);side.sample(800,View.THEME);
+  require(side.taps==0&&side.titleReads==2,"keep the initial wait on a themed title");
+  side.sample(400,View.OBSCURED);side.sample(300,View.THEME);
+  side.sample(679,View.THEME);
+  require(side.taps==0,"a missing caption breaks consecutive title evidence");
+  side.sample(1,View.THEME);side.expectTap(1,640,596);
+  side.sample(1000,View.OBSCURED);side.hold(View.THEME,10);
+  side.expectTap(1,640,596);
+  side.confirm();side.expectTap(2,640,623);
+ }
+ static void seasonalRole(){
+  EntryDispatchRegression f=new EntryDispatchRegression();
+  Side side=f.lanes[0];
+  side.hold(View.BACK_ONLY,3);side.hold(View.PROMPT_ONLY,3);
+  side.hold(View.THEME_UNCHECKED,3);
+  side.sample(100,View.THEME_SECOND);side.sample(100,View.BACK_ONLY);
+  side.sample(100,View.THEME_SECOND);side.sample(650,View.THEME_SECOND);
+  require(side.taps==0,"back, prompt and unique selection must hold together");
+  side.sample(100,View.THEME_SECOND);side.expectTap(1,640,623);
+  side.sample(1000,View.THEME_UNCHECKED);side.hold(View.THEME_SECOND,10);
+  side.expectTap(1,640,623);
+ }
  static void openServerList(){
   EntryDispatchRegression f=new EntryDispatchRegression();
   Side side=f.lanes[0];
@@ -242,6 +284,22 @@ final class EntryDispatchRegression {
   s.notice(500,x,caption);s.expectTap(2,1215,59);
   s.notice(1000,x,caption);s.notice(500,x,caption);s.expectTap(2,1215,59);
   require(f.service.attempts==2,"only the enter and close buttons");
+ }
+ static void skinNotice()throws Exception{
+  EntryDispatchRegression f=new EntryDispatchRegression();
+  Side s=f.lanes[0];s.checkDispatch=true;
+  Point x=new Point(1194,52),duel=new Point(1215,59);
+  String caption="皮肤公告";
+  require(!s.notice(500,x,caption)&&!s.notice(500,x,caption),"ignore skin offers before login");
+  s.enter();
+  s.notice(1000,x,caption);s.notice(500,x,"前往斗技");s.notice(500,x,caption);
+  s.notice(500,duel,caption);s.notice(500,x,caption);
+  s.notice(1501,x,caption);s.notice(500,new Point(1193,52),caption);
+  s.notice(500,x,caption);s.expectTap(1,640,596);
+  s.notice(500,x,caption);s.expectTap(2,1194,52);
+  s.notice(1000,x,caption);s.notice(500,x,caption);s.expectTap(2,1194,52);
+  s.notice(500,duel,"前往斗技");s.notice(500,duel,"前往斗技");s.expectTap(3,1215,59);
+  require(f.service.attempts==3,"each known notice can close only once");
  }
  static void retryBothSteps(){
   EntryDispatchRegression f=new EntryDispatchRegression();
@@ -374,8 +432,8 @@ final class EntryDispatchRegression {
   EntryDispatchRegression hidden=new EntryDispatchRegression();hidden.a.visible=false;hidden.send(true,1);
   visibilityChange(false);visibilityChange(true);
   for(boolean learned:new boolean[]{false,true})for(boolean lost:new boolean[]{false,true})noReplayBeforeCancel(learned,lost);
-  currentServer();independentServers();openServerList();missingDefault();currentRole();
-  duelNotice();retryBothSteps();
+  currentServer();independentServers();seasonalTitle();seasonalRole();openServerList();missingDefault();currentRole();
+  duelNotice();skinNotice();retryBothSteps();
   for(View v:new View[]{View.LOADING,View.CHANGED,View.REGIONS,View.FIRST,View.NO_DEFAULT,View.THIRD})
    interruptedRetry(v);
   for(int i=0;i<3;i++)retryBudget(i);
@@ -408,6 +466,6 @@ final class EntryDispatchRegression {
   Boot active=new Boot();active.cancelLaunch(6);active.check(2);
   Boot renewal=new Boot(true);renewal.check(2);
   Boot blocked=new Boot();blocked.duringQuery=()->blocked.cancelLaunch(7);blocked.check(1);
-  System.out.println("Default login, entry dispatch, picker and launch cancellation passed (53 offline scenarios)");
+  System.out.println("Default login, entry dispatch, picker and launch cancellation passed (56 offline scenarios)");
  }
 }

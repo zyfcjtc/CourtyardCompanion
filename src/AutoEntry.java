@@ -133,7 +133,7 @@ final class AutoEntry {
     lane.moving=null;lane.changes=lane.nameFrames=0;lane.recovery.clear();
    }
    lane.handle(token,now,data,pickerOnly);
-  }catch(Exception e){
+  }catch(Exception|LinkageError e){
    android.util.Log.e(Main.TAG,"entry step failed bg="+!a.visible,e);
    fail(token,"登录识别停止，请手动核对当前画面");
   }
@@ -216,8 +216,8 @@ final class AutoEntry {
     return target!=null&&target.isValid()&&target.getDisplayId()==display;
    }catch(SecurityException unavailable){return false;}
   }
-  long retryAt,lastChecked,lastDuel;
-  boolean duelClosed;
+  long retryAt,lastChecked,lastNotice;
+  boolean duelClosed,skinClosed;
   boolean seen(String what,long now){
    if(!what.equals(page)){page=what;stable=0;since=now;lastMatch=-1;retryAt=0;}
    return ++stable>=2;
@@ -295,10 +295,12 @@ final class AutoEntry {
     if(seen("region",now))fail(token,"游戏已打开区服列表，请手动选择区服后重新启动");
     return;
    }
-   if(anchors.role(buffer)){
+   // The old footer patch includes seasonal artwork. Require the same back
+   // button plus the complete prompt if that decoration no longer matches.
+   if(anchors.role(buffer)||(anchors.roleBack(buffer)&&roleText(buffer))){
     boolean ready=seen("role",now);
     if(confirmed?retryAt==0:!ready||now-since<650)return;
-    int checked=anchors.defaultRole(buffer);
+    int checked=anchors.uniqueCheckedRow(buffer);
     if(confirmed&&checked!=lastMatch){retryAt=0;return;}
     if(checked<0){
      lastMatch=-1;
@@ -309,7 +311,10 @@ final class AutoEntry {
     confirmed=submit(token,now,confirmed,"已核对默认角色，继续进入",623);
     return;
    }
-   if(anchors.title(buffer)){
+   // A new title illustration can change all three translucent patches.
+   // Keep the original path for calibrated controls. The text path also
+   // needs the populated server strip, then the same timed observations.
+   if(anchors.title(buffer)||(anchors.serverReady(buffer)&&titleText(buffer))){
     if(firstTitle==0)firstTitle=now;
     if(!"title".equals(page))server.reset();
     seen("title",now);
@@ -326,9 +331,19 @@ final class AutoEntry {
     entered=submit(token,now,entered,"进入游戏",596);
     return;
    }
-   retryAt=0;
+   retryAt=0;server.reset();
    if(!checkYard(token,now,buffer)&&playing(now,buffer))
     movieTap=tap(token,now,"跳过开场动画",640,360);
+  }
+  boolean titleText(ByteBuffer buffer)throws Exception{
+   Vision title=a.frames.vision();
+   title.load(buffer);
+   return a.names.reader().gameTitle(title.frame);
+  }
+  boolean roleText(ByteBuffer buffer)throws Exception{
+   Vision role=a.frames.vision();
+   role.load(buffer);
+   return a.names.reader().rolePrompt(role.frame);
   }
   // Home can dismiss Android's instance chooser while its first tap is in flight.
   boolean interruptedPicker(int token,long sampled,int screen){
@@ -352,13 +367,17 @@ final class AutoEntry {
    Vision vision=a.frames.vision();
    vision.load(buffer);
    // Only after entering the game. The notice's action label is evidence, never a target.
-   if(entered&&!duelClosed&&yardAt==0&&!recovery.waiting()){
-    Point close=vision.duelCross();
-    if(close!=null&&"前往斗技".equals(vision.duelCaption(a.names.reader()))){
+   if(entered&&yardAt==0&&!recovery.waiting()){
+    Point close=duelClosed?null:vision.duelCross();
+    boolean skin=close==null;
+    if(skin&&!skinClosed)close=vision.skinCross();
+    if(close!=null&&(skin?vision.skinNotice(a.names.reader()):"前往斗技".equals(vision.duelCaption(a.names.reader())))){
      recovery.clear();nameFrames=0;
-     if(seen("duel/"+close.x+"/"+close.y,now)&&now>lastDuel&&now-lastDuel<=1500)
-      duelClosed=tap(token,now,"关闭斗技公告",close.x,close.y);
-     lastDuel=now;
+     if(seen((skin?"skin/":"duel/")+close.x+"/"+close.y,now)&&now>lastNotice&&now-lastNotice<=1500){
+      if(skin)skinClosed=tap(token,now,"关闭皮肤公告",close.x,close.y);
+      else duelClosed=tap(token,now,"关闭斗技公告",close.x,close.y);
+     }
+     lastNotice=now;
      return true;
     }
    }

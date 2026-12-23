@@ -183,10 +183,14 @@ public final class EntryAnchors {
 
     /** Only a single, visible checkmark can authorize accepting the game's default. */
     public int defaultRole(ByteBuffer frame) {
-        if (!role(frame)) return -1;
+        return role(frame) ? uniqueCheckedRow(frame) : -1;
+    }
+
+    // The caller must first establish the page (footer patch or visible prompt).
+    int uniqueCheckedRow(ByteBuffer frame) {
         int found = -1;
         for (int row = 0; row < 4; row++) {
-            if (!selected(frame, row)) continue;
+            if (!marked(frame, row)) continue;
             if (found >= 0) return -1;
             found = row;
         }
@@ -194,7 +198,11 @@ public final class EntryAnchors {
     }
 
     public boolean role(ByteBuffer frame) {
-        return has(frame, Control.FOOT) && has(frame, Control.BACK);
+        return has(frame, Control.FOOT) && roleBack(frame);
+    }
+
+    boolean roleBack(ByteBuffer frame) {
+        return has(frame, Control.BACK);
     }
 
     /** Only the opening phase with both upper-right controls visible. */
@@ -207,7 +215,10 @@ public final class EntryAnchors {
      * that varies by row. Compare its gold silhouette and the independent left rim.
      */
     public boolean selected(ByteBuffer frame, int row) {
-        if (row < 0 || row > 3 || !role(frame)) return false;
+        return row >= 0 && row <= 3 && role(frame) && marked(frame, row);
+    }
+
+    private boolean marked(ByteBuffer frame, int row) {
         int shift = 123 * (row - 1); // calibration frame has the second row selected
         int rim = 0;
         for (int y = 260; y <= 316; y += 4) {
