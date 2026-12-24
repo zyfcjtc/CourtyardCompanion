@@ -102,8 +102,8 @@ final class LimitRegression {
  }
  void room(long wait){
   SystemClock.now+=wait;
-  frame(1,"COOP","GI_EMOJI_1","ROOM11","UI_BACK_YELLOW");
-  frame(0,"COOP","GI_EMOJI_1","ROOM11","CAPTAIN","FIRE","UI_BACK_YELLOW");
+  frame(1,"COOP","GI_EMOJI_1","ADD_2","ROOM11","UI_BACK_YELLOW");
+  frame(0,"COOP","GI_EMOJI_1","ADD_2","ROOM11","CAPTAIN","FIRE","UI_BACK_YELLOW");
  }
  void results(int n){
   SystemClock.now+=1200;
@@ -308,8 +308,8 @@ final class LimitRegression {
  void targetRoom(long delay,int captain,int member,boolean privateRoom){
   SystemClock.now+=delay;
   String access=privateRoom?"PRIVATE":"PUBLIC";
-  frame(1,"COOP","GI_EMOJI_1","TARGET_"+member,access,"UI_BACK_YELLOW");
-  frame(0,"COOP","GI_EMOJI_1","TARGET_"+captain,access,"CAPTAIN","FIRE","UI_BACK_YELLOW");
+  frame(1,"COOP","GI_EMOJI_1","ADD_2","TARGET_"+member,access,"UI_BACK_YELLOW");
+  frame(0,"COOP","GI_EMOJI_1","ADD_2","TARGET_"+captain,access,"CAPTAIN","FIRE","UI_BACK_YELLOW");
  }
  void rejected(){
   require(input.attempts==0&&input.fires==0&&a.report.journal.armed==0&&!t.timer.started(),"no challenge or reservation");
@@ -335,6 +335,41 @@ final class LimitRegression {
   for(int k=0;k<12&&r.t.running;k++)r.targetRoom(k==0?1500:100,captain,member,privateRoom);
   r.rejected();
  }
+ static void incompleteSoulRoom(boolean missingTitle){
+  LimitRegression r=new LimitRegression(new Battle(0,Battle.LOCAL,Battle.SOUL11,""),2,0,false);
+  // Even if both defaults are already set, each side needs full evidence before round one.
+  for(int k=0;k<12&&r.t.running;k++){
+   SystemClock.now+=k==0?1500:100;
+   r.frame(1,"COOP","GI_EMOJI_1","ADD_2",missingTitle?"":"ROOM11",missingTitle?"PRIVATE":"PUBLIC");
+   r.frame(0,"COOP","GI_EMOJI_1","ADD_2","ROOM11","CAPTAIN","FIRE");
+  }
+  r.rejected();
+ }
+ int setupChecks(){return v.titleChecks+v.privateChecks+v.lockChecks+t.pair.fullRooms;}
+ void unmarkedRoom(long delay,String obstruction){
+  SystemClock.now+=delay;
+  frame(1,"COOP","GI_EMOJI_1","ADD_2",obstruction);
+  frame(0,"COOP","GI_EMOJI_1","ADD_2","CAPTAIN","FIRE");
+ }
+ static void continuedSoul(){
+  LimitRegression r=new LimitRegression(new Battle(0,Battle.LOCAL,Battle.SOUL11,""),2,0,false);
+  r.room(1500);r.room(100);r.expect(ARM,1);
+  int before=r.setupChecks();
+  r.results(1);r.unmarkedRoom(1200,"");r.expect(RETURNED,1);
+  for(String obstruction:new String[]{"OTHER_PAIR","ADD_1","CAPTAIN","UI_CONFIRM","ROOM_LEAVE","TREASURE","WIDE_I_ACCEPT"}){
+   r.unmarkedRoom(100,"");
+   r.unmarkedRoom(100,obstruction);
+   require(r.t.phase==Tasks.ROOM&&r.input.fires==1&&r.input.accepts==0&&r.a.writes.isEmpty(),
+       "a changed or covered seat cannot authorize continuation: "+obstruction);
+  }
+  r.unmarkedRoom(100,"");
+  require(r.input.fires==1,"rebuild fresh observations after a banner");
+  r.unmarkedRoom(100,"");r.expect(ARM,2);
+  r.results(2);r.unmarkedRoom(1200,"");r.expect(RETURNED,2);
+  require(r.input.fires==2&&r.t.pair.continuedRooms>=4&&r.setupChecks()==before,
+      "continue soul 11 without rereading the first room markers");
+  r.finishTeam();
+ }
  static void wrongPartnerOnReturn(int target){
   LimitRegression r=new LimitRegression(new Battle(0,Battle.LOCAL,target,""),2,0,false);
   r.targetRoom(1500);r.targetRoom(100);r.expect(ARM,1);
@@ -353,7 +388,7 @@ final class LimitRegression {
   SystemClock.now+=100;
   // The invitation covers the title, but room and chat anchors are still visible.
   frame(1,"COOP","GI_EMOJI_1","PRIVATE","TARGET_"+t.plan.level,"I_ACCEPT","GEAR",from,"INVITE_"+target);
-  frame(0,"COOP","GI_EMOJI_1","PRIVATE","TARGET_"+t.plan.level,"CAPTAIN","FIRE");
+  frame(0,"COOP","GI_EMOJI_1","ADD_2","CAPTAIN","FIRE");
  }
  static void externalInRoom(int side,String obstruction){
   LimitRegression r=new LimitRegression(new Battle(0,Battle.LOCAL,12,""),2,0,false);
@@ -512,13 +547,22 @@ final class LimitRegression {
   Pairing pair=r.t.pair;
   pair.simulateRenewal=true; // Simulate the game's controls after initial pairing in Preparation.
   r.targetRoom(1500);r.targetRoom(100);r.expect(ARM,1);
+  int before=r.setupChecks();
   r.results(1);
   SystemClock.now+=1100;r.frame(0,"AGAIN","YES_BUTTON","CANCEL_BUTTON","DEFAULT_OFF");
   require(r.input.defaults==1&&r.input.renews==0,"select default invite before confirming");
   SystemClock.now+=1100;r.frame(0,"AGAIN","YES_BUTTON","CANCEL_BUTTON","DEFAULT_ON");
   require(pair.inviteChecked&&pair.step==Pairing.Step.RENEW&&r.input.renews==1,"captain confirms first renewal");
   SystemClock.now+=1200;
-  if(afterReturn){r.targetRoom(0);r.expect(RETURNED,1);}
+  if(afterReturn){
+   r.unmarkedRoom(0,"");r.expect(RETURNED,1);
+   require(r.setupChecks()==before,"a return alone needs no title check");
+   for(int k=0;k<12;k++){
+    SystemClock.now+=100;r.frame(0,"COOP","GI_EMOJI_1","ADD_2","CAPTAIN","FIRE","OTHER_PAIR");
+   }
+   require(r.t.running&&r.setupChecks()==before&&r.input.fires==1,
+     "early captain return waits for acceptance without scanning or adopting the wrong seat");
+  }
   for(int k=0;k<2;k++)r.teamBanner("OTHER_CAPTAIN",target);
   for(int k=0;k<2;k++)r.teamBanner("OUR_CAPTAIN",target==10?11:target-1);
   r.teamBanner("OUR_CAPTAIN",target);
@@ -528,14 +572,21 @@ final class LimitRegression {
   r.teamBanner("OUR_CAPTAIN",target);
   require(pair.checks==6&&r.input.accepts==0,"a missing banner breaks consecutive invitation matches");
   r.teamBanner("OUR_CAPTAIN",target);
-  require(pair.automatic()&&r.input.accepts==1&&r.t.lanes[1].invited,"member selects default acceptance");
+  require(pair.awaitingGear&&!pair.automatic()&&r.input.accepts==1&&r.t.lanes[1].invited,"member selects default acceptance");
+  if(afterReturn){
+   r.unmarkedRoom(100,"OTHER_PAIR");
+   require(r.setupChecks()==before&&r.input.fires==1,"wait for automatic preparation without a full room check");
+  }
+  pair.awaitingGear=false; // The actual prompt is dismissed by Pairing.waitForDismissal.
+  require(pair.automatic(),"default acceptance complete");
   SystemClock.now+=1100;r.teamBanner("OUR_CAPTAIN",target);
   require(pair.checks==7&&r.a.writes.isEmpty()&&r.input.fires==1,"lingering banner is not a room");
-  if(!afterReturn){r.targetRoom(100);r.expect(RETURNED,1);}
+  if(!afterReturn){r.unmarkedRoom(100,"");r.expect(RETURNED,1);}
+  require(r.setupChecks()==before,"no setup checks during renewal");
   for(int n=2;n<=3;n++){
-   r.targetRoom(100);
+   r.unmarkedRoom(100,"");
    require(r.input.fires==n-1&&r.a.writes.isEmpty(),"wait for two fresh room observations");
-   r.targetRoom(100);r.expect(ARM,n);
+   r.unmarkedRoom(100,"");r.expect(ARM,n);
    r.results(n);
    // Game rejoins automatically. If it asks again on the last round, decline.
    if(n==3&&afterReturn){SystemClock.now+=1100;r.invite();}
@@ -546,8 +597,9 @@ final class LimitRegression {
     require(pair.checks==7&&r.t.phase==Tasks.FIGHT&&r.a.writes.isEmpty(),
       "final invitation neither accepted nor counted as a return to the map");
    }
-   r.targetRoom(1200);r.expect(RETURNED,n);
+   r.unmarkedRoom(1200,"");r.expect(RETURNED,n);
   }
+  require(pair.continuedRooms>=8&&r.setupChecks()==before,"no repeat title, permission or full partner check after automatic renewal");
   require(r.t.phase==Tasks.FINISH&&r.input.cancels==(afterReturn?1:0),"no renewal after round three");
   r.targetRoom(1500);r.both(1100,"COOP","ROOM_LEAVE");
   require(r.input.exits==1&&r.t.lanes[0].exitConfirmed,"captain exits first");
@@ -908,9 +960,15 @@ final class LimitRegression {
  static void thirtyRounds(){
   LimitRegression r=squads(30);
   r.teamRound(1,3,3,true);
+  require(r.v.titleChecks>=2&&r.v.privateChecks>=2&&r.t.pair.fullRooms>=2&&r.v.lockChecks>=2,
+      "verify the room, pair and selected lineups on entry");
+  int before=r.setupChecks();
   // Alternate which side still needs READY, including rounds with no ready screen.
   for(int n=2;n<=30;n++)r.teamRound(n,0,n%4,true);
+  require(r.setupChecks()==before&&r.t.pair.continuedRooms>=29*4,
+      "29 automatic rounds keep checking both seats without rescanning the room or locks");
   r.finishTeam();
+  require(r.setupChecks()==before&&r.input.exits==1,"automatic exit needs no permission label");
   require(r.input.shots[0]==30&&r.input.shots[1]==0&&r.last.returned==30,"exactly 30 captain starts");
  }
  static void missingReady(int side){
@@ -922,8 +980,19 @@ final class LimitRegression {
  static void lostRenewal(){
   LimitRegression r=squads(4);
   r.teamRound(1,3,3,true);r.teamRound(2,0,3,false);
+  int access=r.v.privateChecks,title=r.v.titleChecks,rooms=r.t.pair.fullRooms;
   r.teamRound(3,3,1,true); // Interrupted renewal invalidates both earlier confirmations.
+  require(r.v.privateChecks>access&&r.v.titleChecks>title&&r.t.pair.fullRooms>rooms,
+      "lost renewal must restore all room checks");
   r.teamRound(4,2,3,true);r.finishTeam();
+ }
+ static void lostRenewalDuringDispatch(){
+  LimitRegression r=squads(2);
+  r.teamRound(1,3,3,true);
+  r.unmarkedRoom(100,"");
+  r.a.onCommit=()->r.t.pair.acceptChecked=false;
+  r.unmarkedRoom(100,"");r.expect(ARM,2);r.ended(FAILED);
+  require(r.input.fires==1,"a lost renewal cannot authorize a challenge after reservation");
  }
  static void restartTeam(){
   LimitRegression r=squads(2);
@@ -931,7 +1000,9 @@ final class LimitRegression {
   // Reuse the very same Tasks and Lane instances on restart and after completion.
   for(int i=0;i<2;i++){
    r.launch(new Battle(0,Battle.LOCAL,11,""),2,0,false,false);r.cards();
+   int access=r.v.privateChecks,title=r.v.titleChecks;
    r.teamRound(1,3,3,true);r.teamRound(2,0,3,true);r.finishTeam();
+   require(r.v.privateChecks>access&&r.v.titleChecks>title,"restart after cancellation or finish needs fresh verification");
   }
   require(r.input.fires==5,"no extra starts across cancellation and restart");
  }
@@ -953,8 +1024,8 @@ final class LimitRegression {
     r.frame(0,"COOP","GI_EMOJI_1","ROOM11","UNLOCKED","CAPTAIN","FIRE");
    }
    require(r.input.fires==n-1&&r.a.writes.isEmpty()&&r.input.lineup.get(0).isEmpty()&&r.input.lineup.get(1).isEmpty(),
-     "ambiguous lock never authorizes unlock or challenge, even with a reusable team");
-   r.teamRound(n,n==1?3:0,3,true);
+     "ambiguous lock never authorizes unlock or challenge on entry or after interrupted renewal");
+   r.teamRound(n,3,3,false);
   }
   r.finishTeam();
  }
@@ -1291,6 +1362,7 @@ final class LimitRegression {
    wrongPartnerOnReturn(target);
    teamRenewal(target,false);teamRenewal(target,true);
   }
+  incompleteSoulRoom(false);incompleteSoulRoom(true);continuedSoul();lostRenewalDuringDispatch();
   thirtyRounds();missingReady(0);missingReady(1);lostRenewal();restartTeam();lockConflict();unexpectedFormation();
   earlySolo();partialLimit(false);partialLimit(true);dualLimit(false);dualLimit(true);
   rejectDual(false);rejectDual(true);dualStale();dualInterrupted(false);dualInterrupted(true);
@@ -1301,7 +1373,7 @@ final class LimitRegression {
   blockedFire();blockedIndependentFire();blockedAccept();
   doubleStop();bonusLeftOn();inactiveBeforeWorker();
   lostFire(true);lostFire(false);slowResult();coveredResult();
-  System.out.println("Tasks time-limit, wrap-up and dungeon flow passed (159 offline scenarios)");
+  System.out.println("Tasks time-limit, wrap-up and dungeon flow passed (163 offline scenarios)");
  }
 }
 
@@ -1583,19 +1655,24 @@ class Pairing {
  boolean simulateRenewal,firstRetried;
  final Renewal.Banner[] banners={new Renewal.Banner(),new Renewal.Banner()};
  final long[] roomAt=new long[2];
- int checks;
+ int checks,fullRooms,continuedRooms;
  Pairing(Tasks t,RunPlan p){this.t=t;a=t.a;plan=p.battle;}
  void begin(int token){}
  boolean autoTeam(){return plan.autoTeam();}
  boolean capture(int id,long now){return id==1;}
  boolean room(int id,long now,boolean ok){
+  fullRooms++;
   boolean verified=ok&&!t.v.has("OTHER_PAIR");
   roomAt[id]=verified?now:0;
   return verified;
  }
+ boolean continuedRoom(int id,boolean ready){
+  continuedRooms++;
+  return ready&&!t.v.has("OTHER_PAIR","ADD_1");
+ }
  boolean current(){return true;}
  boolean valid(){return true;}
- boolean automatic(){return !simulateRenewal||inviteChecked&&acceptChecked;}
+ boolean automatic(){return !simulateRenewal||inviteChecked&&acceptChecked&&!awaitingGear;}
  boolean waitForDismissal(int id,long now){return false;}
  // Synthetic labels stand in for Pairing's pixel and OCR checks. Actual Tasks
  // decides when to call them, and its timed dispatcher sends the mock taps.
@@ -1606,7 +1683,7 @@ class Pairing {
   return inviteChecked;
  }
  /* Invitation flow */
- void resetRoom(){step=null;Arrays.fill(roomAt,0);}
+ void resetRoom(boolean continued){step=null;Arrays.fill(roomAt,0);}
 }
 class Preparation {
  final Tasks t;
@@ -1647,7 +1724,14 @@ class Vision {
  DailyFinish.View view;
  void load(ByteBuffer ignored){}
  boolean blockedBy(String... labels){for(String k:labels)if(has(k,"WIDE_"+k))return true;return false;}
- boolean has(String... labels){for(String s:labels)if(seen.contains(s))return true;return false;}
+ int titleChecks,privateChecks,lockChecks;
+ boolean has(String... labels){
+  for(String s:labels){
+   if("LOCKED".equals(s)||"UNLOCKED".equals(s))lockChecks++;
+   if(seen.contains(s))return true;
+  }
+  return false;
+ }
  final Map<String,TapArea> limits=new HashMap<>();
  /* Tap limits */
  Point gearOK;
@@ -1677,13 +1761,13 @@ class Vision {
   }
   return new Point(key.equals("FIRE")||key.equals("SCROLL_FIRE")||key.equals("OROCHI_FIRE")?801:key.equals("YES_BUTTON")?802:key.equals("CANCEL_BUTTON")?803:45,45);
  }
- boolean soul11Room(){return has("ROOM11");}
- boolean privateRoom(){return has("ROOM11","PRIVATE");}
+ boolean soul11Room(){titleChecks++;return has("ROOM11");}
+ boolean privateRoom(){privateChecks++;return has("ROOM11","PRIVATE")&&!has("PUBLIC");}
  int scrollLevel(int level){return has("TARGET_"+level)?level:0;}
- boolean scrollRoom(int level,Main reader){return !has("I_ACCEPT")&&has("TARGET_"+level);}
+ boolean scrollRoom(int level,Main reader){titleChecks++;return !has("I_ACCEPT")&&has("TARGET_"+level);}
  String scrollFire(int level){return has("SCROLL_FIRE")?"SCROLL_FIRE":null;}
  boolean fireEnabled(){return has("FIRE");}
- boolean exitPrivateRoom(boolean member){return has("COOP");}
+ boolean exitPrivateRoom(boolean member){privateChecks++;return has("COOP");}
  boolean dailyYard(){return has("MAIN_SCROLL_CLOSE");}
  Point dailyNote(){
   if(!dailyYard()||blockedBy("UI_CONFIRM","I_ACCEPT","UI_REWARD"))return null;

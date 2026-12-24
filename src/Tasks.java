@@ -620,6 +620,12 @@ final class Tasks {
    else{advanced(sentAt);a.note(who+" · "+label);}
   }
   boolean isRoom(){return v.has("GI_EMOJI_1","GI_EMOJI_2","GI_SPEAK");}
+  boolean canLeaveRoom(){
+   if(!continuingTeam())return v.exitPrivateRoom(id!=plan.leader);
+   // Either player may be alone after the other has left. The last slot
+   // stays empty even if the game transfers leadership to the member.
+   return v.has("ADD_2")&&!v.blockedBy("ROOM_LEAVE","AGAIN","GEAR_PROMPT","UI_REWARD","TREASURE","AD_CLOSE_RED");
+  }
   void finishSession(long now,boolean in,boolean home)throws Exception{
    // This phase has no path back to FIRE. A default invitation may have put us
    // back in the room before the result on the other side was processed.
@@ -627,7 +633,7 @@ final class Tasks {
    if(exitRequested!=0&&!exitConfirmed&&now-exitRequested<5000){
     Point ok=v.leaveRoomConfirm();
     if(ok!=null)exitConfirmed=tap("确认退出组队面板",ok.x,ok.y);
-   }else if(in&&exitRequested==0&&v.exitPrivateRoom(id!=plan.leader)&&!v.has("UI_CONFIRM","I_ACCEPT")&&
+   }else if(in&&exitRequested==0&&!v.blockedBy("UI_CONFIRM","I_ACCEPT")&&canLeaveRoom()&&
       (id==plan.leader?v.has("CAPTAIN")&&now-endedAt>1200:now-endedAt>3600)){
     Point back=v.find("UI_BACK_YELLOW");
     if(back!=null&&back.x<95&&back.y<95&&tap("结束默认续邀并离队",back.x,back.y))exitRequested=now;
@@ -659,15 +665,22 @@ final class Tasks {
    for(Lane l:lanes)l.stable=0;
    a.note((reason().isEmpty()?"":reason()+" · ")+"已结算 "+round+" 轮，正在退出续邀房间");
   }
+  boolean continuingTeam(){
+   return round>0&&plan.autoTeam()&&pair!=null&&pair.automatic();
+  }
+  boolean canFire(long now,boolean ok,boolean vacant,int layer,boolean continuing){
+   return continuing?continuingTeam()&&gate.challengeReady(id,now,ok,vacant):
+     gate.canStart(id,now,ok,vacant,layer);
+  }
   // Resolve the target first, then durably reserve this round before any input.
   // A storage stall must not turn an old team observation into a fresh start.
-  boolean fire(String key,boolean ok,boolean vacant,int layer)throws Exception{
+  boolean fire(String key,boolean ok,boolean vacant,int layer,boolean continuing)throws Exception{
    Point p=target(key);
    if(p==null||!fresh()||!mayStart()||!checkpoint(RunJournal.Event.ARM,round+1))return false;
    long dispatch=SystemClock.elapsedRealtime();
    if(frameToken!=generation||!running)return false;
    if(timer.closed(dispatch)){endRounds(dispatch,true);return false;}
-   if(!fresh()||!controls(id)||!gate.canStart(id,dispatch,ok,vacant,layer)||
+   if(!fresh()||!controls(id)||!canFire(dispatch,ok,vacant,layer,continuing)||
      (pair!=null&&(!pair.current()||!pair.valid()))){
     if(frameToken==generation&&running)stop("开战条件已变化，未继续开战");
     return false;
@@ -867,7 +880,7 @@ final class Tasks {
    if(coveredAt!=0){
     resultUntil=Math.min(deadline,resultUntil+Math.max(0,now-coveredAt));coveredAt=0;
    }
-   if(phase==ROOM&&!solo&&(incoming||v.blockedBy("UI_CONFIRM","AGAIN","INVITE_ENSURE","LOAD_FRIEND","GEAR_PROMPT","UI_REWARD","AD_CLOSE_RED"))){
+   if(phase==ROOM&&!solo&&(incoming||v.blockedBy("UI_CONFIRM","AGAIN","INVITE_ENSURE","LOAD_FRIEND","GEAR_PROMPT","UI_REWARD","AD_CLOSE_RED","ROOM_LEAVE","TREASURE"))){
     clearRoomProof(now);
     if(!incoming||id==plan.leader||invited)return;
    }
@@ -891,10 +904,18 @@ final class Tasks {
        !incoming&&v.has("COOP")&&isRoom()&&!v.has("INVITE_ENSURE","LOAD_FRIEND");
    boolean home=!solo&&!incoming&&v.has("SOUL_MAP","EXPLORATION_GOTO_SOUL_ZONE","MAIN_SCROLL_CLOSE","YARD_NOTE");
    if(phase==FINISH){finishSession(now,in,home);return;}
+   // Only a new room needs title, privacy and reciprocal identity checks.
+   // A post-battle return establishes progress, never permission to fire.
+   boolean nativeReturn=continuingTeam();
+   if(phase==ROOM&&round>0&&pair!=null&&!nativeReturn&&
+       (pair.awaitingGear||pair.step==Pairing.Step.RENEW&&now<pair.expires)){
+    clearRoomProof(now);return;
+   }
+   boolean verifyRoom=!solo&&!nativeReturn&&(phase==ROOM||pair==null);
    int layer=0;
    if(in&&solo)layer=snake?v.level():v.scrollLevel(plan.level);
-   if(in&&!solo&&plan.readsRoomTitle()&&v.scrollRoom(plan.level,a.names.reader()))layer=plan.level;
-   if(in&&(solo||plan.readsRoomTitle())&&layer!=plan.level){
+   if(in&&verifyRoom&&plan.readsRoomTitle()&&v.scrollRoom(plan.level,a.names.reader()))layer=plan.level;
+   if(in&&(solo||verifyRoom&&plan.readsRoomTitle())&&layer!=plan.level){
     clearRoomProof(now);
     if(solo&&layer>0||++tries>=5)stop(who+" · 未确认"+Battle.shortTitle(plan.level)+"，不再挑战");
     return;
@@ -904,15 +925,14 @@ final class Tasks {
      (phase==ROOM?mayStart():mayRenew())){
     allowMember=true;invited=true;a.note("请手动核对并接受续邀，双方回房后自动继续");
    }
-   boolean nativeReturn=pair!=null&&pair.automatic()&&round>0;
-   if(phase==ROOM&&!solo&&in&&plan.level==Battle.SOUL11&&!v.soul11Room()){
+   if(phase==ROOM&&verifyRoom&&in&&plan.level==Battle.SOUL11&&!v.soul11Room()){
     clearRoomProof(now);
     if(++tries>=12)stop(who+" · 未确认房间的悲鸣标记，未开战");
     return;
    }
-   if(!solo&&in&&plan.level!=Battle.SOUL11&&v.has("ROOM11")){stop("房间是悲鸣，与方案不符");return;}
+   if(verifyRoom&&in&&plan.level!=Battle.SOUL11&&v.has("ROOM11")){stop("房间是悲鸣，与方案不符");return;}
    if(phase==ROOM){
-    if(!solo&&in&&!v.privateRoom()){
+    if(verifyRoom&&in&&!v.privateRoom()){
      clearRoomProof(now);
      if(++tries>=6)stop(who+" · 无法确认房间为不公开，未开战");
      return;
@@ -921,28 +941,26 @@ final class Tasks {
     boolean vacant=!solo&&in&&v.has("ADD_1")&&v.has("ADD_2");
     boolean role=solo||(id==plan.leader)==v.has("CAPTAIN");
     boolean okRoom=in&&role&&!vacant;
-    if(pair!=null)okRoom=pair.room(id,now,okRoom);
-    if(!solo&&okRoom&&prep.squads[id]!=null&&v.has("LOCKED")){
+    if(pair!=null)okRoom=nativeReturn?pair.continuedRoom(id,okRoom):pair.room(id,now,okRoom);
+    if(!solo&&okRoom&&prep.squads[id]!=null&&!reuseFormation()&&v.has("LOCKED")){
      if(v.has("UNLOCKED")){
       gate.observe(id,now,false,false);stable=0;return;
      }
-     if(!reuseFormation()){
-      gate.observe(id,now,false,false);stable=0;
-      if(unlockTries++==0)click("LOCKED");
-      else if(unlockTries>3)stop(who+" · 请手动解锁组队阵容");
-      return;
-     }
+     gate.observe(id,now,false,false);stable=0;
+     if(unlockTries++==0)click("LOCKED");
+     else if(unlockTries>3)stop(who+" · 请手动解锁组队阵容");
+     return;
     }
     if(now<=roomSeen||now-roomSeen>1650)stable=0;
     roomSeen=now;
     stable=okRoom?stable+1:0;
     gate.observe(id,now,stable>=2,false);
     boolean ok=in&&(solo?challenge!=null&&v.has(challenge):v.fireEnabled());
-    if(mayStart()&&gate.canStart(id,now,ok,vacant,layer)&&fire(challenge,ok,vacant,layer)){
-     Log.i(Main.TAG,"start round="+(round+1)+"/"+total+" private="+!solo+" native="+nativeReturn);
+    if(mayStart()&&canFire(now,ok,vacant,layer,nativeReturn)&&fire(challenge,ok,vacant,layer,nativeReturn)){
+     Log.i(Main.TAG,"start round="+(round+1)+"/"+total+" private="+(nativeReturn?"carried":String.valueOf(!solo))+" native="+nativeReturn);
      long sentAt=SystemClock.elapsedRealtime();
      allowMember=false;phase=FIGHT;stage(sentAt,240000,270000);generationFrame++;gate.reset(sentAt);
-     if(pair!=null)pair.resetRoom();
+     if(pair!=null)pair.resetRoom(nativeReturn);
      for(Lane l:lanes){
       if(!nativeReturn)l.formationApplied=false;
       l.challengeSent(sentAt);l.evidence.reset();l.repeated="";l.taps=0;l.invited=l.deployed=false;
@@ -961,8 +979,8 @@ final class Tasks {
    if(v.has("REWARD","REWARD_STATISTICS")){evidence.reward();recordResult();dismissResult(now,false);return;}
    if(!evidence.settled()&&!enteredFight&&now-challengeAt>=12500){
     boolean original=in&&(solo?challenge!=null&&v.has(challenge):
-      v.privateRoom()&&(id==plan.leader?v.has("CAPTAIN")&&v.fireEnabled():!v.has("CAPTAIN"))
-        &&(plan.level!=Battle.SOUL11||v.soul11Room()));
+      (id==plan.leader?v.has("CAPTAIN")&&v.fireEnabled():!v.has("CAPTAIN"))&&
+        (pair!=null||v.privateRoom()&&(plan.level!=Battle.SOUL11||v.soul11Room())));
     if(missedChallenge(now,original)){
      Lane peer=lanes[1-id];
      if((!plan.uses(1-id)||!peer.enteredFight&&!peer.evidence.settled()&&peer.unchangedAt>0
@@ -988,7 +1006,7 @@ final class Tasks {
    if(!evidence.settled())lineup();
   }
   boolean reuseFormation(){
-   return formationApplied&&round>0&&plan.autoTeam()&&pair!=null&&pair.automatic();
+   return formationApplied&&continuingTeam();
   }
   void lineup()throws Exception{
    if(!enteredFight&&v.has("FORMATION","PRESET_ENSURE","READY","PREPARE_HIGHLIGHT")){

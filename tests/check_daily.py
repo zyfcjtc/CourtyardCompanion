@@ -27,10 +27,17 @@ def verify(log, rounds):
     # Reject retries and extra rounds even when the last reported total looks correct.
     actual = [s for s in lines if s.startswith(("start round=", "result round=", "complete round="))
               or s.endswith(" FIRE")]
+    # Releases through 0.4.5 rechecked privacy on each automatic return.
+    renewed = "carried" if any(" private=carried " in s for s in actual) else "true"
+
+    def start_event(i):
+        access = "true" if i == 1 else renewed
+        return f"start round={i}/{rounds} private={access} native={str(i > 1).lower()}"
+
     expected = []
     for i in range(1, rounds + 1):
         n = f"{i}/{rounds}"
-        expected.extend(["本体 FIRE", f"start round={n} private=true native={str(i > 1).lower()}",
+        expected.extend(["本体 FIRE", start_event(i),
                          f"result round={n}", f"complete round={n}"])
     if actual != expected:
         raise ValueError(f"Unexpected battle trace: {actual}")
@@ -40,14 +47,14 @@ def verify(log, rounds):
     ordered(created, unique("本体 向已核对队员发送邀请"), unique("分身 接受已核对的邀请"),
             lines.index("本体 FIRE"))
     for i in range(1, rounds + 1):
-        start = unique(f"start round={i}/{rounds} private=true native={str(i > 1).lower()}")
+        start = unique(start_event(i))
         end = unique(f"complete round={i}/{rounds}")
         for side in ("本体", "分身"):
             if not any(f"{side} {event}" in lines[start:end] for event in ("胜利", "结算")):
                 raise ValueError(f"Missing result for {side} in round {i}")
     if rounds > 1:
         ordered(unique(f"result round=1/{rounds}"), unique("default invite checked"),
-                unique("分身 选择默认接受邀请"), unique(f"start round=2/{rounds} private=true native=true"))
+                unique("分身 选择默认接受邀请"), unique(start_event(2)))
     left = unique("both left room")
     shutdown = unique("daily shutdown mask=3 已关闭本体和分身")
     ordered(end, left, shutdown)

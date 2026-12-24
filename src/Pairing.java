@@ -29,6 +29,7 @@ final class Pairing {
  long cardSeen;
  Point slot;
  int[][] self=new int[2][],peer=new int[2][];
+ private int[][] verifiedPeer=new int[2][];
  final long[] roomAt=new long[2];
  final Renewal.Banner[] banners={new Renewal.Banner(),new Renewal.Banner()};
  enum Step { LIST, CHECK_CARD, SELECTED, INCOMING, JOINED, RENEW }
@@ -193,7 +194,12 @@ final class Pairing {
   a.note(Battle.SIDES[member]+" · 首次接邀未发出，重新核对队长和副本");
   return true;
  }
- void resetRoom(){
+ void resetRoom(boolean continued){
+  // Freeze the last reciprocal match only after dispatch. An early room
+  // frame while the other side is still joining must never become a baseline.
+  if(!continued){
+   int[][] scratch=verifiedPeer;verifiedPeer=peer;peer=scratch;
+  }
   Arrays.fill(roomAt,0);errors=stable=blocked=0;joiningUntil=0;step=Step.JOINED;
  }
  private static boolean near(Point p,int x,int y){
@@ -251,5 +257,10 @@ final class Pairing {
   }
   errors=0;
   return true;
+ }
+ boolean continuedRoom(int id,boolean ready){
+  if(!ready||!current()||!valid()||!t.v.pairedRoom())return false;
+  peer[id]=strip(497,peer[id]);
+  return RoomProof.unchangedSeat(verifiedPeer[id],peer[id]);
  }
 }

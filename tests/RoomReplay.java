@@ -104,6 +104,10 @@ final class RoomReplay {
         check(!RoomProof.matches(p[0], p[1], p[2], wrongFace), "native avatar mismatch");
         if (new File(folder, "repeatRoom0.png").isFile()) {
             int[][] repeat = nativeStrips(folder, "repeatRoom");
+            for (int seat : new int[]{1, 3}) {
+                check(RoomProof.unchangedSeat(p[seat], repeat[seat]), "returning teammate " + seat);
+                check(!RoomProof.unchangedSeat(p[seat], repeat[4-seat]), "swapped teammate " + seat);
+            }
             check(RoomProof.matches(repeat[0], repeat[1], repeat[2], repeat[3]), "repeat pair");
             check(RoomProof.matches(repeat[2], repeat[3], repeat[0], repeat[1]), "repeat reverse");
             check(!RoomProof.matches(repeat[0], repeat[1], p[0], p[1]), "repeat duplicate left");

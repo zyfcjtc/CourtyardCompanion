@@ -150,8 +150,8 @@ final class Battle {
  boolean supportsDaily(){return kind==LOCAL||ownerSolo();}
  boolean orochi(){return dungeon(level)==OROCHI;}
  boolean autoTeam(){return kind==LOCAL;}
- // Soul 11 has a dedicated glyph check. All other automatic rooms need
- // the complete target text on both screens, including after renewal.
+ // Soul 11 has a dedicated glyph check. Other automatic rooms need
+ // the complete target text when establishing a team.
  boolean readsRoomTitle(){return !orochi()||autoTeam()&&level!=Battle.SOUL11;}
  static boolean matchesTeamTitle(int code,String title){
   return title!=null&&validLevel(code)&&title.equals(LEVELS[code].room);
@@ -197,8 +197,11 @@ final class Battle {
   boolean canStart(int side,long now,boolean enabledButton,boolean vacant,int detectedLevel){
    // Only manually verified friend rooms or a separate Soul 11 room
    // check may omit the target code. Never accept zero for OCR rooms.
-   return side==plan.leader&&together(now)&&enabledButton&&!vacant
+   return challengeReady(side,now,enabledButton,vacant)
      &&(detectedLevel==plan.level||detectedLevel==0&&!plan.readsRoomTitle()&&(plan.kind==LOCAL||plan.kind==FRIEND));
+  }
+  boolean challengeReady(int side,long now,boolean enabledButton,boolean vacant){
+   return side==plan.leader&&together(now)&&enabledButton&&!vacant;
   }
   long validUntil(){
    long expires=Long.MAX_VALUE;

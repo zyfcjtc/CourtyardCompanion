@@ -45,6 +45,18 @@ final class RoomProofTest {
         check(RoomProof.matches(a, otherB, b, otherA), "valid pair with offset");
         check(RoomProof.matches(b, otherA, a, otherB), "reverse roles");
         check(RoomProof.matches(a, b, b, a), "reciprocal identical crops");
+        check(RoomProof.unchangedSeat(a, a), "same teammate on return");
+        check(RoomProof.unchangedSeat(a, player(9, 11, 0, 0)), "portrait can animate on return");
+        check(!RoomProof.unchangedSeat(a, b), "changed teammate on return");
+        check(!RoomProof.unchangedSeat(a, blank()), "empty on return");
+        check(!RoomProof.unchangedSeat(blank(), blank()), "no readable seat");
+        check(!RoomProof.unchangedSeat(null, a), "missing reference");
+        check(!RoomProof.unchangedSeat(a, new int[219 * 64]), "truncated return");
+        int[] dimmed = a.clone();
+        for (int i = 0; i < dimmed.length; i++) {
+            dimmed[i] = 0xff000000 | ((a[i] & 255) * 65 / 100) * 0x010101;
+        }
+        check(!RoomProof.unchangedSeat(a, dimmed), "modal dims seat without hiding its strokes");
         check(!RoomProof.matches(a, otherB, a, otherB), "same screen twice");
         check(!RoomProof.matches(a, otherA, a, otherA), "single identity");
         check(!RoomProof.matches(a, otherB, b, otherB), "only one side matched");
@@ -64,6 +76,7 @@ final class RoomProofTest {
         int[] impostor = b.clone();
         patch(impostor, 148, 31, 3, 7, 0xfffbfbfb);
         check(!RoomProof.matches(a, impostor, b, a), "one changed glyph");
+        check(!RoomProof.unchangedSeat(b, impostor), "one changed glyph on return");
         impostor = b.clone();
         patch(impostor, 73, 28, 4, 13, 0xfffbfbfb);
         check(!RoomProof.matches(a, impostor, b, a), "changed prefix without badge");
@@ -72,12 +85,14 @@ final class RoomProofTest {
         check(RoomProof.matches(a, otherB, covered, otherA), "one self badge");
         check(RoomProof.matches(covered, otherA, a, otherB), "badge with reversed roles");
         check(!RoomProof.matches(a, covered, b, otherA), "obstructed other player");
+        check(!RoomProof.unchangedSeat(b, covered), "obstructed seat on return");
         int[] secondBadge = a.clone();
         patch(secondBadge, 58, 28, 49, 29, 0xffe3e3e3);
         check(!RoomProof.matches(secondBadge, otherB, covered, otherA), "two badges");
         int[] transparent = a.clone();
         for (int i = 0; i < transparent.length; i++) transparent[i] &= 0xffffff;
         check(!RoomProof.matches(transparent, b, b, transparent), "transparent pixels");
+        check(!RoomProof.unchangedSeat(a, transparent), "transparent return");
         System.out.println(checks + " reciprocal room checks passed");
     }
 }

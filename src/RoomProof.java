@@ -12,6 +12,29 @@ final class RoomProof {
 
     private RoomProof() {}
 
+    // The other seat stays at the same coordinates during automatic re-entry.
+    // Detect a changed or obscured strip without re-matching both players.
+    // Ignore portraits, borders and the animated badge on the local seat.
+    static boolean unchangedSeat(int[] first, int[] current) {
+        if (!valid(first) || !valid(current)) return false;
+        int changes = 0, ink = 0, originalLight = 0, returnLight = 0;
+        for (int y = NAME_Y; y < NAME_Y + NAME_H; y++) {
+            for (int x = NAME_X; x < NAME_END; x++) {
+                int i = y * WIDTH + x;
+                if ((first[i] >>> 24) < 240 || (current[i] >>> 24) < 240) return false;
+                int a = luminance(first[i]), b = luminance(current[i]);
+                if (a > 130) {
+                    originalLight += a;
+                    returnLight += b;
+                    if (b > 130) ink++;
+                }
+                if (Math.abs(a - b) > 110 && ++changes > 6) return false;
+            }
+        }
+        // A dialog can dim the whole room while leaving the text legible.
+        return ink >= 42 && returnLight * 5 >= originalLight * 4;
+    }
+
     static boolean matches(int[] firstSelf, int[] firstOther, int[] secondSelf, int[] secondOther) {
         if (!valid(firstSelf) || !valid(firstOther) || !valid(secondSelf) || !valid(secondOther)) {
             return false;
