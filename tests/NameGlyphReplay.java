@@ -39,6 +39,86 @@ final class NameGlyphReplay {
   Replay.check(captain.matchesCaptain(v.frame,x,y,gear)&&!NameGlyph.floor11(v.frame,x,y,gear,label),
       "right inviter, different last dungeon character");
  }
+ private static void invitations(NameGlyph captain,NameGlyph member){
+  for(String shot:new String[]{"accept07","../soul30/manualThreeSent","../soul30/getgear92b","../soul30/manualThreeRetrySent"}){
+   Replay.load(shot,1);
+   invitation(captain,member,shot.contains("gear")||shot.contains("Retry"));
+  }
+  Vision v=Replay.v;
+  Replay.load("accept07",1);
+  replace(v.frame,341,222,27,30,314);
+  Replay.check(!captain.matchesCaptain(v.frame,145,261,false)&&
+      NameGlyph.floor11(v.frame,145,261,false,v.icons.get("INVITE_SOUL11").rgb),
+      "different captain suffix, correct floor");
+ }
+ private static void livePlates(){
+  String dir=System.getenv("CC_PLATE_FRAMES");
+  if(dir==null||dir.isEmpty())return;
+  String root=dir+java.io.File.separator;
+  Replay.loadRaw(root,"yardpre0");
+  NameGlyph red=NameGlyph.yard(Replay.v.frame);
+  Replay.loadRaw(root,"gatefail0");
+  NameGlyph dark=NameGlyph.yard(Replay.v.frame);
+  Replay.loadRaw(root,"gatefail1");
+  NameGlyph member=NameGlyph.yard(Replay.v.frame);
+  Replay.check(red!=null&&dark!=null&&member!=null,"live nameplates");
+  if(red==null||dark==null||member==null)return;
+  Replay.check(!red.sameYard(dark)&&!dark.sameYard(red)&&red.sameYardLettering(dark)&&dark.sameYardLettering(red),
+      "live plate change requires a lettering recheck");
+  for(NameGlyph captain:new NameGlyph[]{red,dark})
+   Replay.check(!captain.sameYardLettering(member)&&!member.sameYardLettering(captain),"reject other live role");
+  invitations(dark,member);
+ }
+ private static void darkSpecks(){
+  Mat frame=Mat.zeros(720,1280,org.opencv.core.CvType.CV_8UC3),band=frame.submat(31,54,128,268);
+  try{
+   // The last stroke ends at x=78. Three extra dots in a distant column
+   // would shift the measured right edge and invalidate a real invitation.
+   for(int x=5;x<80;x+=9)for(int y=4;y<18;y++)band.put(y,x,217,210,196,217,210,196);
+   NameGlyph plain=NameGlyph.yard(frame);
+   for(int i=0;i<20;i++)band.put(8+i%3,110+i/3,155,148,133);
+   NameGlyph dotted=NameGlyph.yard(frame);
+   Replay.check(plain!=null&&dotted!=null&&!plain.sameYard(dotted)&&
+       plain.sameYardLettering(dotted)&&dotted.sameYardLettering(plain),"twenty dim pixels require a recheck");
+   band.put(8,5,216,209,195);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"shared stroke changed behind dim pixels");
+   band.put(8,5,217,210,196);
+   for(int x=0;x<140;x++)band.put(0,x,198,165,82);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"no dim pixel exception on gold");
+   for(int x=0;x<140;x++)band.put(0,x,0,0,0);
+   band.put(10,116,155,148,133);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"too many dim pixels");
+   for(int i=0;i<21;i++)band.put(8+i%3,110+i/3,0,0,0);
+   for(int y=6;y<10;y++)band.put(y,110,155,148,133);
+   Replay.check(!plain.sameYardLettering(NameGlyph.yard(frame)),"four dim pixels in a column");
+   for(int y=6;y<10;y++)band.put(y,110,0,0,0);
+   for(int x:new int[]{81,82,110}){
+    int r=x==110?156:155;
+    for(int y=8;y<11;y++)band.put(y,x,r,r-7,r-22);
+    NameGlyph changed=NameGlyph.yard(frame);
+    Replay.check(changed!=null&&!plain.sameYard(changed)&&plain.sameYardLettering(changed)==(x==82),
+        "stroke proximity and brightness at "+x);
+    for(int y=8;y<11;y++)band.put(y,x,0,0,0);
+   }
+   for(int x=5;x<80;x+=9)for(int y=4;y<18;y++)band.put(y,x,175,168,154,175,168,154);
+   NameGlyph faint=NameGlyph.yard(frame);
+   for(int y=8;y<11;y++)band.put(y,110,155,148,133);
+   Replay.check(faint!=null&&!faint.sameYardLettering(NameGlyph.yard(frame)),"dim pixels without strong lettering");
+   // A short name with forty retained pixels permits five flecks, not six.
+   band.setTo(Scalar.all(0));
+   for(int x=5;x<=23;x+=6)for(int y=4;y<14;y++)band.put(y,x,217,210,196);
+   NameGlyph shortName=NameGlyph.yard(frame);
+   for(int i=0;i<5;i++)band.put(8+i%3,39+i/3,155,148,133);
+   Replay.check(shortName!=null&&shortName.sameYardLettering(NameGlyph.yard(frame)),"one fleck per eight strokes");
+   band.put(10,40,155,148,133);
+   Replay.check(!shortName.sameYardLettering(NameGlyph.yard(frame)),"too many flecks for a short name");
+   band.setTo(Scalar.all(0));
+   for(int x:new int[]{5,6,7,8,27,28,29,30})for(int y=4;y<16;y++)band.put(y,x,217,210,196);
+   NameGlyph gap=NameGlyph.yard(frame);
+   for(int x=14;x<=16;x++)for(int y=8;y<11;y++)band.put(y,x,155,148,133);
+   Replay.check(gap!=null&&!gap.sameYardLettering(NameGlyph.yard(frame)),"interior differences without an edge shift");
+  }finally{band.release();frame.release();}
+ }
  private static void plateChange(){
   Mat frame=Mat.zeros(720,1280,org.opencv.core.CvType.CV_8UC3);
   try{
@@ -118,6 +198,8 @@ final class NameGlyphReplay {
  static void checks(){
   plateChange();
   goldPlate();
+  darkSpecks();
+  livePlates();
   Vision v=Replay.v;
   NameGlyph[] pair=new NameGlyph[2];
   for(int side=0;side<2;side++){
@@ -126,6 +208,11 @@ final class NameGlyphReplay {
    Replay.check(pair[side]!=null,"courtyard nickname "+side);
   }
   if(pair[0]==null||pair[1]==null)return;
+  // Extend only the member's measured trailing edge. Recheck the same
+  // friend cards and their altered single-letter suffixes with this plate.
+  for(int y=8;y<11;y++)v.frame.put(31+y,128+110,155,148,133);
+  NameGlyph dotted=NameGlyph.yard(v.frame);
+  Replay.check(dotted!=null&&!pair[1].sameYard(dotted),"dim trailing column changes member edge");
   for(int side=0;side<2;side++){
    for(String name:new String[]{"../soul30/stepHanaBack","../v093/run/r4end-8","../v093/run/r5end-11"}){
     Replay.load(name,side);
@@ -138,23 +225,19 @@ final class NameGlyphReplay {
   }
   Replay.load("home",0);
   Replay.check(pair[0].sameYard(NameGlyph.yard(v.frame)),"animated nameplate decoration");
-  for(String shot:new String[]{"invite07","selected07","../soul30/manualThreeInviteList","../soul30/manualThreeRePick"}){
-   Replay.load(shot,0);
-   card(pair[1],pair[0],shot.equals("selected07")||shot.endsWith("RePick"));
+  for(NameGlyph member:new NameGlyph[]{pair[1],dotted}){
+   if(member==null)continue;
+   for(String shot:new String[]{"invite07","selected07","../soul30/manualThreeInviteList","../soul30/manualThreeRePick"}){
+    Replay.load(shot,0);
+    card(member,pair[0],shot.equals("selected07")||shot.endsWith("RePick"));
+   }
   }
   Replay.load("invite07",0);
   Replay.copyCard(new java.awt.Point(353,181),new java.awt.Point(646,181),281);
   Replay.check(pair[1].matchesCard(v.frame,353,181,false)&&pair[1].matchesCard(v.frame,646,181,false),
       "caller must reject two matching cards");
-  for(String shot:new String[]{"accept07","../soul30/manualThreeSent","../soul30/getgear92b","../soul30/manualThreeRetrySent"}){
-   Replay.load(shot,1);
-   invitation(pair[0],pair[1],shot.contains("gear")||shot.contains("Retry"));
-  }
+  invitations(pair[0],pair[1]);
   Mat label=v.icons.get("INVITE_SOUL11").rgb;
-  Replay.load("accept07",1);
-  replace(v.frame,341,222,27,30,314);
-  Replay.check(!pair[0].matchesCaptain(v.frame,145,261,false)&&NameGlyph.floor11(v.frame,145,261,false,label),
-      "different captain suffix, correct floor");
   Replay.load("accept07",1);
   Mat blank=v.frame.submat(256,285,231,340);
   try{blank.setTo(new Scalar(184,87,60));}finally{blank.release();}

@@ -1694,6 +1694,7 @@ class Vision {
  boolean yardCanClaim(){return has("YARD_COMPLETE_TASKS");}
  boolean fortuneBagVisible(){return has("SIGN_BAG");}
  Point fortuneBagContinue(){return has("SIGN_BAG")&&!has("UI_CONFIRM","UI_REWARD","FADING")?new Point(640,692):null;}
+ boolean fortuneCover(){return has("FORTUNE","PARTIAL_SIGN");}
  Point dailyFortuneClose(){return has("FORTUNE")?new Point(871,107):null;}
  boolean maxLevelExtraction(){return has("VERIFIED_EXTRACTION");}
  Point cardPackSkip(){return has("VERIFIED_SKIP")?new Point(1198,50):null;}

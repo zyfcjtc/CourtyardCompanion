@@ -526,10 +526,16 @@ final class Tasks {
   }
   boolean tap(String key,int x,int y)throws Exception{
    if(!fresh()||!controls(id)||a.slots[id].id<0)return false;
-   if(!key.equals(repeated)){repeated=key;taps=0;}
-   if(++taps>3){stop(who+" · 同一操作未生效，请检查弹窗或验证 · "+progress());return false;}
-   // A touch refused by the last check was not sent: neither count it nor wait for its effect.
-   if(!input(id,()->controls(id),x,y)){taps--;return false;}
+   int next=key.equals(repeated)?taps+1:1;
+   if(next>3){
+    Log.i(Main.TAG,who+" 重复操作已停止 "+key);
+    if(DailyLane.RECEIPT.equals(key))stop(who+" · 3 次未能关闭「领取成功」，任务已停止，请查看游戏预览");
+    else stop(who+" · 同一操作未生效，请检查弹窗或验证 · "+progress());
+    return false;
+   }
+   // A stale alternative action must not erase the previous target's retry budget.
+   if(!input(id,()->controls(id),x,y))return false;
+   repeated=key;taps=next;
    Log.i(Main.TAG,who+" "+key);
    after=SystemClock.elapsedRealtime()+1000;
    return true;

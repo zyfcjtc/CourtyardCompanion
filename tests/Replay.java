@@ -266,6 +266,27 @@ class Replay {
   Mat image=Imgcodecs.imread(root+name+".png");
   try{upload(image,Imgproc.COLOR_BGR2RGBA);}finally{image.release();}
  }
+ // The sign decoration can cover the right part of the receipt title. The
+ // exposed characters must still be present at the original receipt position.
+ static void partialReceiptChecks(String name,boolean bag){
+  String label=(bag?"bag ":"sign ")+name;
+  Imgproc.rectangle(v.frame,new Point(384,36),new Point(415,68),Scalar.all(226),-1);
+  upload(v.frame,Imgproc.COLOR_RGB2RGBA);
+  if(bag)check(v.fortuneBagVisible()&&new java.awt.Point(640,692).equals(v.fortuneBagContinue())
+      &&v.dailyFortuneClose()==null,"partly covered receipt under "+label);
+  else check(!v.fortuneBagVisible()&&new java.awt.Point(871,107).equals(v.dailyFortuneClose()),
+      "partly covered receipt under "+label);
+  Mat prefix=v.snapshot(302,23,72,64),shifted=v.frame.submat(23,87,322,394);
+  try{
+   Imgproc.rectangle(v.frame,new Point(344,23),new Point(415,86),Scalar.all(0),-1);
+   upload(v.frame,Imgproc.COLOR_RGB2RGBA);
+   check(!v.fortuneBagVisible()&&v.dailyFortuneClose()==null,"one receipt character under "+label);
+   Imgproc.rectangle(v.frame,new Point(298,23),new Point(415,86),Scalar.all(0),-1);
+   prefix.copyTo(shifted);
+   upload(v.frame,Imgproc.COLOR_RGB2RGBA);
+   check(!v.fortuneBagVisible()&&v.dailyFortuneClose()==null,"misplaced receipt under "+label);
+  }finally{prefix.release();shifted.release();}
+ }
  // Reconstruct the observed layers with a real sign, the same full-size
  // bag and its six-character prompt from a battle reward, minus the blue tint.
  static void signBagChecks(String root,String name){
@@ -288,6 +309,7 @@ class Replay {
    }
    Mat overlay=v.frame.clone();
    try{
+    partialReceiptChecks(name,true);
     for(int[] b:new int[][]{{840,78,900,140},{290,22,417,88},{460,230,798,320},
         {510,388,590,470},{510,470,620,550},{681,454,776,535},{565,516,714,599},
         {540,675,735,712},{637,675,670,712}}){
@@ -311,9 +333,18 @@ class Replay {
   if(frames!=null)for(String name:frames){
    loadRaw(negative,name.substring(0,name.length()-4));
    check(v.dailyFortuneClose()==null,"no fortune above "+name);
+   check(!v.fortuneCover(),"no sign blocking an ordinary list or receipt "+name);
    check(!v.fortuneBagVisible(),"no sign bag above "+name);
   }
   java.awt.Point expected=new java.awt.Point(871,107);
+  String captures=System.getenv("CC_FORTUNE_FRAMES");
+  if(captures!=null&&!captures.isEmpty())for(String account:new String[]{"main","clone"})for(int i=1;i<=3;i++){
+   String name=account+i;
+   loadRaw(captures+java.io.File.separator,name);
+   check(v.fortuneCover()&&!v.fortuneBagVisible()&&expected.equals(v.dailyFortuneClose()),"live sign close "+name);
+   v.hits.put("UI_CONFIRM",new java.awt.Point(740,420));
+   check(v.dailyFortuneClose()==null,"modal over live sign "+name);
+  }
   for(String name:new String[]{"d30rec0","d30rec1"}){
    if(!new java.io.File(root+name+".png").isFile())continue;
    signBagChecks(root,name);
@@ -322,6 +353,8 @@ class Replay {
    check(expected.equals(v.dailyFortuneClose()),"fortune close only "+name);
    Mat original=v.frame.clone();
    try{
+    partialReceiptChecks(name,false);
+    original.copyTo(v.frame);
     // Do not bind to the serial, luck, item, accumulated prizes or guide.
     for(int[] b:new int[][]{{509,109,788,159},{582,359,695,466},{467,530,791,620},{824,360,1020,640}})
      Imgproc.rectangle(v.frame,new Point(b[0],b[1]),new Point(b[2],b[3]),Scalar.all(56),-1);
@@ -332,7 +365,7 @@ class Replay {
      original.copyTo(v.frame);
      Imgproc.rectangle(v.frame,new Point(b[0],b[1]),new Point(b[2],b[3]),Scalar.all(0),-1);
      upload(v.frame,Imgproc.COLOR_RGB2RGBA);
-     check(v.dailyFortuneClose()==null,"masked fortune "+name+" "+Arrays.toString(b));
+     check(v.fortuneCover()&&v.dailyFortuneClose()==null,"masked fortune blocks receipt "+name+" "+Arrays.toString(b));
     }
     upload(original,Imgproc.COLOR_RGB2RGBA);
     v.hits.put("UI_CONFIRM",new java.awt.Point(740,420));

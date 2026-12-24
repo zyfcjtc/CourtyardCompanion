@@ -398,6 +398,10 @@ final class Vision implements AutoCloseable {
   }
   return new Point(640,692);
  }
+ // Veto only. A partial match must never authorize tapping the sign or the receipt below it.
+ boolean fortuneCover(){
+  return fortuneCross()!=null||fortuneLabel(471,337,49,30)&&fortuneLabel(470,493,97,31);
+ }
  Point dailyFortuneClose(){
   Point p=fortuneCross();
   if(p==null)return null;
@@ -436,7 +440,13 @@ final class Vision implements AutoCloseable {
    Imgproc.cvtColor(ref,mono,Imgproc.COLOR_RGB2GRAY);
    Imgproc.Sobel(mono,expected,CvType.CV_32F,0,1,5);
    Imgproc.Sobel(area,actual,CvType.CV_32F,0,1,5);
-   return match(actual,expected,298,23,.83)!=null;
+   if(match(actual,expected,298,23,.83)!=null)return true;
+   // The sign's fan can cover 成 as well. Require a stronger match on
+   // 领取 alone, without widening the allowed position of the title.
+   int width=72;
+   Mat prefix=expected.colRange(0,width),window=actual.colRange(0,width+actual.cols()-expected.cols());
+   try{return match(window,prefix,298,23,.94)!=null;}
+   finally{prefix.release();window.release();}
   }finally{ref.release();area.release();mono.release();expected.release();actual.release();}
  }
  boolean maxLevelExtraction(){

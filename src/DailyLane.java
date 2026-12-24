@@ -6,6 +6,8 @@ import dev.y700.duallab.DailyRules.Event;
 
 /** Courtyard state for exactly one participant. Cross-account handoff stays in Tasks. */
 final class DailyLane {
+ static final String RECEIPT="庭院领取成功";
+ private static final long RECEIPT_RETRY_MS=3500;
  private static final int LIST=0,CLAIM=1,RESULT=2,DONE=3;
  private static final String[] names={"打开庭院事务","核对日常","等待领取结果","已回庭院"};
  private final Tasks task;
@@ -16,7 +18,7 @@ final class DailyLane {
  private int tries,tabTaps;
  private boolean sixChosen,maxConfirmed,fortuneClosed,fortuneBagDismissed;
  private final DailyRules rules;
- private long sampleAt,entryRetryAt;
+ private long sampleAt,entryRetryAt,receiptRetryAt;
  private int frame,matched,streak;
  private int entryX,entryY;
  private boolean entryRetried;
@@ -151,6 +153,8 @@ final class DailyLane {
      }
      return;
     }
+    // A fading sign still covers the receipt, even without a safe close target.
+    if(v.fortuneCover())return;
     if(v.has("SIX_PROMPT"))break;
     if(v.maxLevelExtraction()){
      if(!maxConfirmed&&ready(Event.MAX_PROMPT,now,v.find("MAX_CONFIRM"))&&lane.click("MAX_CONFIRM")){
@@ -165,9 +169,17 @@ final class DailyLane {
     }
     if(v.dailyYard()){returnedHome(now);return;}
     if(v.has("UI_REWARD")){lane.tap("庭院领奖",640,640);break;}
-    if(v.has("YARD_SUCCESS_CLAIMED")&&lane.tap("庭院领取成功",640,687)){
-     if(!task.observed(id,RunReport.Fact.YARD_REWARD))return;
-     yard.reward();break;
+    if(v.has("YARD_SUCCESS_CLAIMED")){
+     // The title appears while the game is still adding rows. Throttle only
+     // repeat dismissals, so a sign or bag can be handled as soon as it appears.
+     if(now<receiptRetryAt&&RECEIPT.equals(lane.repeated))return;
+     if(lane.tap(RECEIPT,640,687)){
+      tries=0; // This was a known page. Lane.tap still enforces the three-tap limit.
+      receiptRetryAt=SystemClock.elapsedRealtime()+RECEIPT_RETRY_MS;
+      if(!task.observed(id,RunReport.Fact.YARD_REWARD))return;
+      yard.reward();
+     }
+     return;
     }
     if(yard.received()&&lane.click("YARD_CLOSE"))break;
     if(v.dailyTabLit()&&tries>=2){

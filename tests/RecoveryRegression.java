@@ -58,6 +58,68 @@ final class RecoveryRegression {
   f.sample(0,450,NOTE);f.sample(0,450,NOTE);
   require(f.sent[0]==1&&f.sent[1]==1&&f.r.a.closes==0,"stale entry "+marker);
  }
+ static void receiptAnimation(int id){
+  RecoveryRegression f=new RecoveryRegression(false);
+  f.enter();
+  f.r.both(1100,"YARD_PAGE","YARD_COMPLETE_TASKS");
+  long deadline=f.t.deadline;
+  f.sample(id,2700,"YARD_SUCCESS_CLAIMED");
+  f.sample(1-id,150,"YARD_SUCCESS_CLAIMED");
+  for(int i=0;i<3;i++)f.sample(id,1100,"YARD_SUCCESS_CLAIMED","YARD_CLOSE","TREE");
+  require(f.t.running&&f.r.input.receipts==2&&f.sent[id]==3&&f.sent[1-id]==3,
+      "an expanding receipt must not spend the retry budget or close the page");
+  f.sample(id,450,"PARTIAL_SIGN","YARD_SUCCESS_CLAIMED","UI_REWARD");
+  f.sample(id,450,"FORTUNE","YARD_SUCCESS_CLAIMED");
+  f.sample(id,450,"PARTIAL_SIGN","YARD_SUCCESS_CLAIMED");
+  f.sample(id,450,"FORTUNE","YARD_SUCCESS_CLAIMED");
+  require(f.sent[id]==3,"partial signs block the receipt and break the pair");
+  f.sample(id,450,"FORTUNE","YARD_SUCCESS_CLAIMED");
+  require(f.r.input.fortunes==1&&f.t.deadline==deadline,"late sign closes without extending the stage");
+  f.sample(id,1100,"YARD_SUCCESS_CLAIMED");
+  f.r.both(1100,"MAIN_SCROLL_CLOSE");
+  require(!f.t.running&&f.r.input.receipts==3&&f.r.a.report.journal.status==RunJournal.Status.COMPLETE,
+      "each side verifies its own receipt and returns");
+ }
+ static void stuckReceipt(){
+  RecoveryRegression f=new RecoveryRegression(false);
+  f.enter();
+  f.sample(0,1100,"YARD_PAGE","YARD_COMPLETE_TASKS");
+  f.sample(0,2700,"YARD_SUCCESS_CLAIMED");
+  for(int n=1;n<=3;n++){
+   f.sample(0,3499,"YARD_SUCCESS_CLAIMED");
+   require(f.t.running&&f.r.input.receipts==n,"wait for the full retry interval");
+   f.sample(0,1,"YARD_SUCCESS_CLAIMED");
+  }
+  require(!f.t.running&&f.r.input.receipts==3&&f.r.a.message.contains("3 次未能关闭「领取成功」"),
+      "a frozen receipt still stops before a fourth tap and identifies the action");
+ }
+ static void staleSign(){
+  RecoveryRegression f=new RecoveryRegression(false);f.enter();
+  f.sample(0,1100,"YARD_PAGE","YARD_COMPLETE_TASKS");
+  f.sample(0,2700,"YARD_SUCCESS_CLAIMED");
+  f.sample(0,1000,"FORTUNE");
+  f.r.input.delay=1300;
+  f.sample(0,450,"FORTUNE");
+  f.sample(0,450,"YARD_SUCCESS_CLAIMED");
+  require(f.r.input.fortunes==0&&f.r.input.receipts==1,"a stale close cannot reset receipt cooldown");
+  for(int i=0;i<3;i++)f.sample(0,3600,"YARD_SUCCESS_CLAIMED");
+  require(!f.t.running&&f.r.input.receipts==3,"a stale close cannot reset receipt retries");
+ }
+ static void delayedSign(){
+  RecoveryRegression f=new RecoveryRegression(false);f.enter();f.ready(1);
+  f.sample(0,1100,"YARD_PAGE","YARD_COMPLETE_TASKS");
+  for(int i=0;i<5;i++)f.sample(0,i==0?2600:450,"WAIT");
+  for(int n=1;n<=3;n++){
+   f.sample(0,450,"YARD_SUCCESS_CLAIMED");
+   f.sample(0,1000,"YARD_SUCCESS_CLAIMED");
+   for(int j=0;j<5;j++)f.sample(0,450,"YARD_SUCCESS_CLAIMED");
+   require(f.t.running&&f.r.input.receipts==n,"ordinary frame cadence preserves receipt budget");
+  }
+  f.sample(0,450,"FORTUNE");f.sample(0,450,"FORTUNE");
+  require(f.r.input.fortunes==1&&f.r.input.receipts==3,"sign at the next retry has priority");
+  f.sample(0,1100,"MAIN_SCROLL_CLOSE");
+  require(f.r.a.report.journal.status==RunJournal.Status.COMPLETE,"late receipt must not exhaust unknown frames");
+ }
  static void lateDaily(){
   RecoveryRegression f=new RecoveryRegression(false);f.enter();
   for(int k=0;k<6;k++)f.sample(1,1100,NOTE);
@@ -217,6 +279,7 @@ final class RecoveryRegression {
   missed(0);missed(1);
   for(String blocked:new String[]{"UI_CONFIRM","I_ACCEPT","UI_REWARD","SHIFTED_NOTE","STOP","TIMEOUT"})
    cancelled(blocked);
+  receiptAnimation(0);receiptAnimation(1);stuckReceipt();delayedSign();staleSign();
   tree();flicker();lateDaily();finishNavigation();updatedRules();yardRules();
   System.out.println("Daily recovery: independent retry, interruption, tree, finish navigation and pinned daily rules passed");
  }

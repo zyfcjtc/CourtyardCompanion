@@ -84,6 +84,54 @@ final class NameGlyph {
  boolean sameYard(NameGlyph other){
   return other!=null&&matches(other,1f,0,0,.965f,.87f);
  }
+ // A dark ribbon can add faint flecks beyond both ends of a name. Keep
+ // the original observation for sameYard. Only OCR-backed checks may use
+ // this second reading, and never discard pixels near a stronger stroke.
+ private NameGlyph(NameGlyph source,float[] pixels,int start,int stop){
+  width=source.width;height=source.height;ink=pixels;left=start;end=stop;
+  glints=source.glints;gold=source.gold;
+ }
+ private NameGlyph withoutFlecks(){
+  if(glints==null||gold>=width)return null;
+  float[] pixels=null;
+  int start=width,stop=0,total=0,retained=0;
+  for(int x=0;x<width;x++){
+   int removed=0,count=0;
+   for(int y=0;y<height;y++){
+    int k=y*width+x;
+    if(ink[k]<=.25f)continue;
+    if(isolatedFleck(x,y)){
+     if(++removed>3||++total>20)return null;
+     if(pixels==null)pixels=ink.clone();
+     pixels[k]=0;
+    }else{
+     count++;
+     if(ink[k]>=VISIBLE)retained++;
+    }
+   }
+   if(count>=2){start=Math.min(start,x);stop=x+1;}
+  }
+  if(pixels==null||total*8>retained||start==left&&stop==end)return null;
+  if(start<1||start>10||stop-start<11||stop>=136)return null;
+  return new NameGlyph(this,pixels,start,stop);
+ }
+ private boolean isolatedFleck(int x,int y){
+  for(int j=Math.max(0,y-3);j<=Math.min(height-1,y+3);j++)
+   for(int i=Math.max(0,x-3);i<=Math.min(width-1,x+3);i++)
+    if(ink[j*width+i]>(155-62)/155f)return false;
+  return true;
+ }
+ private boolean exactAfterFiltering(NameGlyph other){
+  NameGlyph clean=withoutFlecks();
+  if(clean==null||clean.left!=other.left||clean.end!=other.end)return false;
+  int strong=0;
+  for(int i=0;i<ink.length;i++){
+   float a=clean.ink[i],b=other.ink[i];
+   if((a>=VISIBLE||b>=VISIBLE)&&a!=b)return false;
+   if(a>=BRIGHT)strong++;
+  }
+  return strong>=33;
+ }
  // Only for two-frame OCR rechecks. Thin, dim lines can change with a skin.
  // A gold plate can also add pale highlights away from the actual strokes.
  boolean sameYardLettering(NameGlyph other){
@@ -102,7 +150,8 @@ final class NameGlyph {
      if(a!=b)identical=false;
      shared++;
     }else if(a>=VISIBLE||b>=VISIBLE){
-     if(++changes>2||++different>64)return false;
+     if(++changes>2)return exactAfterFiltering(other)||other.exactAfterFiltering(this);
+     if(++different>64)return false;
      NameGlyph decorated=a>=VISIBLE?this:other,plain=decorated==this?other:this;
      // With bright highlights, every difference must be on the gold plate
      // and separated from the shared lettering, including any dim change.
@@ -127,13 +176,18 @@ final class NameGlyph {
   for(int i=0;i<strip.length;i+=3)tint+=(strip[i]&255)-(strip[i+2]&255);
   if(selected?tint>-22*30:tint<55*30)return false;
   NameGlyph card=new NameGlyph(rgb,slotX+88,slotY+19,157,24,selected?Source.SELECTED:Source.FRIEND);
-  return matches(card,10f/9f,-.5f,-2.5f,.91f,.79f);
+  return crossPage(card,10f/9f,-.5f,-2.5f);
  }
  boolean matchesCaptain(Mat rgb,int acceptX,int acceptY,boolean gear){
   if(!invitation(rgb,acceptX,acceptY))return false;
   // Stop before the animated tag at the far right of the banner.
   NameGlyph line=new NameGlyph(rgb,acceptX+83+(gear?90:0),acceptY-40,184,33,Source.INVITER);
-  return matches(line,4f/3f,.55f,.5f,.91f,.79f);
+  return crossPage(line,4f/3f,.55f,.5f);
+ }
+ private boolean crossPage(NameGlyph other,float scale,float dx,float dy){
+  if(matches(other,scale,dx,dy,.91f,.79f))return true;
+  NameGlyph clean=withoutFlecks();
+  return clean!=null&&clean.matches(other,scale,dx,dy,.91f,.79f);
  }
 
  private float sample(float x,float y){

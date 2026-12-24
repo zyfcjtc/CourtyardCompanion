@@ -60,6 +60,10 @@ python3 tests/replay.py --scrolls out/v013
 python3 tests/replay_realm.py
 ```
 
+可选的「每日一签」回放使用双号各三张 1280 × 720 原始截图。将本体截图命名为 `main1.png` 至 `main3.png`，分身截图命名为 `clone1.png` 至 `clone3.png`，放在本机同一目录。运行 `CC_FORTUNE_FRAMES=目录路径 python3 tests/replay.py`，核对签文遮住部分领奖标题时的关闭按钮，并验证有其他确认弹窗时不会点击。截图只留在本机。
+
+用 `CC_PLATE_FRAMES` 指定昵称底纹复核的本机截图目录。`yardpre0.png` 与 `gatefail0.png` 是同一本体使用红色和深色底纹时的庭院，`gatefail1.png` 是分身庭院。需要与历史邀请画面中的角色一致。两个环境变量可同时设置。
+
 ### 计时、同队及关屏验证
 
 `bash tests/run.sh` 包含 `python3 tests/check_time_limit.py`。该测试在独立 JVM 中执行生产版 Tasks、进度写入、排队启动、登录与挑战派发逻辑。系统时钟、Android 服务、游戏画面、邀请和输入由测试代码模拟。覆盖战斗中到时、手动收尾、回房后到时、写盘及服务调用延迟、写入失败、结果不明、取消排队和登录画面过期等情况。它不会连接设备。
